@@ -1,0 +1,211 @@
+// Settings page: binds the form to the settings object, saves on every change,
+// and runs a live preview with fake (or pinned) PC data.
+
+import { FACES, displayLink, loadSettings, onSettingsChanged, saveSettings } from './settings.js';
+import { demoPins, startDemo } from './monitor.js';
+import { createEngine } from './engine.js';
+import { PALETTES } from './faces/lava.js';
+import { searchPlaces } from './weather.js';
+import { fmtClock } from './util.js';
+
+const $ = (id) => document.getElementById(id);
+const getPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
+function setPath(obj, path, v) {
+  const ks = path.split('.');
+  const last = ks.pop();
+  ks.reduce((o, k) => o[k], obj)[last] = v;
+}
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export function initConfig() {
+  $('config').hidden = false;
+  let s = loadSettings();
+  let previewFace = s.face;
+  let offsetHours = 0;
+
+  // ---- build dynamic controls ----
+  $('faceGrid').innerHTML = FACES.map(
+    (f) => `<label class="face-card"><input type="radio" name="face" value="${f.id}" data-bind="face" />
+      <span class="inner"><strong>${esc(f.name)}</strong><small>${esc(f.blurb)}</small></span></label>`,
+  ).join('');
+  $('rotateFaces').innerHTML = FACES.map(
+    (f) => `<label class="chip"><input type="checkbox" data-list="rotateFaces" value="${f.id}" /><span>${esc(f.name)}</span></label>`,
+  ).join('');
+  const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+  $('dayChips').innerHTML = DAYS.map(
+    ([v, n]) => `<label class="chip"><input type="checkbox" data-list="day.days" data-num value="${v}" /><span>${n}</span></label>`,
+  ).join('');
+  $('paletteSelect').innerHTML = Object.entries(PALETTES)
+    .map(([id, p]) => `<option value="${id}">${esc(p.name)}</option>`)
+    .join('');
+  $('previewTabs').innerHTML = FACES.map(
+    (f) => `<button type="button" role="tab" data-face="${f.id}">${esc(f.name.split(' ')[0] === 'Drip' ? 'Pet' : f.name.split(' ')[0])}</button>`,
+  ).join('');
+
+  // ---- preview ----
+  createEngine($('preview'), {
+    getSettings: () => ({ ...s, face: previewFace, rotate: false }),
+    timeOffset: () => offsetHours * 3600 * 1000,
+  });
+  const setPreview = (id) => {
+    previewFace = id;
+    document.querySelectorAll('#previewTabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.face === id)));
+  };
+  $('previewTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-face]');
+    if (b) setPreview(b.dataset.face);
+  });
+  document.querySelectorAll('.card[data-face]').forEach((card) => {
+    card.addEventListener('focusin', () => setPreview(card.dataset.face));
+  });
+  setPreview(previewFace);
+
+  // ---- form <-> settings ----
+  function refresh() {
+    document.querySelectorAll('[data-bind]').forEach((el) => {
+      const v = getPath(s, el.dataset.bind);
+      if (el.type === 'checkbox') el.checked = !!v;
+      else if (el.type === 'radio') el.checked = String(v) === el.value;
+      else if (document.activeElement !== el) el.value = v ?? '';
+    });
+    document.querySelectorAll('[data-list]').forEach((el) => {
+      const list = getPath(s, el.dataset.list) || [];
+      const val = 'num' in el.dataset ? Number(el.value) : el.value;
+      el.checked = list.includes(val);
+    });
+    const range = s.lava.ranges[s.lava.sensor];
+    if (document.activeElement !== $('rangeLo')) $('rangeLo').value = range[0];
+    if (document.activeElement !== $('rangeHi')) $('rangeHi').value = range[1];
+    $('rotateOpts').classList.toggle('off', !s.rotate);
+    $('placeNow').textContent = s.weather.lat != null ? s.weather.place || `${s.weather.lat.toFixed(2)}, ${s.weather.lon.toFixed(2)}` : 'Not set';
+    $('camLink').value = displayLink(s);
+  }
+
+  function commit() {
+    saveSettings(s);
+    refresh();
+  }
+
+  document.querySelectorAll('[data-bind]').forEach((el) => {
+    const path = el.dataset.bind;
+    const handler = () => {
+      if (el.type === 'checkbox') setPath(s, path, el.checked);
+      else if (el.type === 'radio') {
+        if (!el.checked) return;
+        setPath(s, path, el.value);
+        if (path === 'face') setPreview(el.value);
+      } else if (el.type === 'number') {
+        const n = Number(el.value);
+        if (el.value === '' || !Number.isFinite(n)) return;
+        setPath(s, path, n);
+      } else setPath(s, path, el.value);
+      commit();
+    };
+    el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio' ? 'change' : 'input', handler);
+  });
+
+  document.querySelectorAll('[data-list]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const path = el.dataset.list;
+      const all = [...document.querySelectorAll(`[data-list="${path}"]`)];
+      const vals = all.filter((x) => x.checked).map((x) => ('num' in x.dataset ? Number(x.value) : x.value));
+      setPath(s, path, vals);
+      commit();
+    });
+  });
+
+  const rangeInput = (i) => () => {
+    const el = i === 0 ? $('rangeLo') : $('rangeHi');
+    const n = Number(el.value);
+    if (el.value === '' || !Number.isFinite(n)) return;
+    const r = [...s.lava.ranges[s.lava.sensor]];
+    r[i] = n;
+    s.lava.ranges[s.lava.sensor] = r;
+    commit();
+  };
+  $('rangeLo').addEventListener('input', rangeInput(0));
+  $('rangeHi').addEventListener('input', rangeInput(1));
+
+  // ---- weather location ----
+  const results = $('placeResults');
+  const choose = (p) => {
+    s.weather = { lat: p.lat, lon: p.lon, place: p.label };
+    results.innerHTML = '';
+    $('placeQuery').value = '';
+    commit();
+  };
+  $('placeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = $('placeQuery').value.trim();
+    if (!q) return;
+    results.innerHTML = '<li class="msg">Searching…</li>';
+    try {
+      const found = await searchPlaces(q);
+      if (!found.length) {
+        results.innerHTML = '<li class="msg">No places found. Try a nearby city.</li>';
+        return;
+      }
+      results.innerHTML = found.map((p, i) => `<li><button type="button" data-i="${i}">${esc(p.label)}</button></li>`).join('');
+      results.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => choose(found[+b.dataset.i])));
+    } catch {
+      results.innerHTML = '<li class="msg">Couldn’t reach the weather service. Check your connection and try again.</li>';
+    }
+  });
+  $('geoBtn').addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      results.innerHTML = '<li class="msg">Location isn’t available here. Search for your city instead.</li>';
+      return;
+    }
+    results.innerHTML = '<li class="msg">Finding you…</li>';
+    navigator.geolocation.getCurrentPosition(
+      (pos) => choose({ lat: +pos.coords.latitude.toFixed(3), lon: +pos.coords.longitude.toFixed(3), label: 'My location' }),
+      () => {
+        results.innerHTML = '<li class="msg">Couldn’t get your location. Search for your city instead.</li>';
+      },
+      { timeout: 10000 },
+    );
+  });
+
+  // ---- link ----
+  $('copyLink').addEventListener('click', async () => {
+    const input = $('camLink');
+    try {
+      await navigator.clipboard.writeText(input.value);
+    } catch {
+      input.select();
+      document.execCommand('copy');
+    }
+    $('copyLink').textContent = 'Copied';
+    setTimeout(() => ($('copyLink').textContent = 'Copy'), 1500);
+  });
+
+  // ---- preview simulators ----
+  const sim = (id, outId, auto, apply, fmt) => {
+    const el = $(id);
+    const update = () => {
+      const v = Number(el.value);
+      const isAuto = v <= auto;
+      apply(isAuto ? null : v);
+      $(outId).textContent = isAuto ? 'auto' : fmt(v);
+      if (startDemo.poke) startDemo.poke();
+    };
+    el.addEventListener('input', update);
+  };
+  sim('simTemp', 'simTempOut', 29, (v) => (demoPins.cpuTemp = v), (v) => `${v}°C`);
+  sim('simLoad', 'simLoadOut', -1, (v) => (demoPins.cpuLoad = v == null ? null : v / 100), (v) => `${v}%`);
+  sim('simGpu', 'simGpuOut', -1, (v) => (demoPins.gpuLoad = v == null ? null : v / 100), (v) => `${v}%`);
+  $('simTime').addEventListener('input', () => {
+    offsetHours = Number($('simTime').value);
+    const d = new Date(Date.now() + offsetHours * 3600 * 1000);
+    $('simTimeOut').textContent = offsetHours === 0 ? 'now' : `${offsetHours > 0 ? '+' : ''}${offsetHours}h · ${fmtClock(d, s.clock24)}`;
+  });
+
+  onSettingsChanged(
+    () => s,
+    (next) => {
+      s = next;
+      refresh();
+    },
+  );
+  refresh();
+}

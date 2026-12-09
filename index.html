@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kraken Faces</title>
+  <meta name="description" content="Custom faces for the NZXT Kraken Elite LCD: lava lamp, weather porthole, day planner and a pet." />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Cooler view (CAM adds ?kraken=1) -->
+  <canvas id="screen" width="640" height="640" hidden></canvas>
+
+  <!-- Settings view -->
+  <main id="config" hidden>
+    <header class="top">
+      <div>
+        <h1>Kraken Faces</h1>
+        <p class="lede">Faces for your Kraken Elite screen. Changes save automatically.</p>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="preview-col">
+        <div class="preview-card">
+          <div class="tabs" id="previewTabs" role="tablist" aria-label="Preview face"></div>
+          <div class="preview-wrap">
+            <canvas id="preview" width="640" height="640" aria-label="Live preview of the cooler screen"></canvas>
+          </div>
+          <details class="sim" open>
+            <summary>Try it with fake PC data</summary>
+            <p class="hint">These sliders only change the preview, not the cooler.</p>
+            <label class="slider">
+              <span>CPU temp <output id="simTempOut">auto</output></span>
+              <input type="range" id="simTemp" min="29" max="100" value="29" />
+            </label>
+            <label class="slider">
+              <span>CPU load <output id="simLoadOut">auto</output></span>
+              <input type="range" id="simLoad" min="-1" max="100" value="-1" />
+            </label>
+            <label class="slider">
+              <span>GPU load <output id="simGpuOut">auto</output></span>
+              <input type="range" id="simGpu" min="-1" max="100" value="-1" />
+            </label>
+            <label class="slider">
+              <span>Time <output id="simTimeOut">now</output></span>
+              <input type="range" id="simTime" min="-24" max="24" value="0" step="0.25" />
+            </label>
+          </details>
+        </div>
+      </section>
+
+      <section class="settings-col">
+        <div class="card">
+          <h2>On the cooler</h2>
+          <div class="face-grid" id="faceGrid"></div>
+          <label class="row toggle">
+            <input type="checkbox" data-bind="rotate" />
+            <span>Rotate through faces</span>
+          </label>
+          <div class="rotate-opts" id="rotateOpts">
+            <div class="chips" id="rotateFaces"></div>
+            <label class="row inline">
+              <span>Switch every</span>
+              <input type="number" min="5" max="3600" step="5" data-bind="rotateSeconds" class="num" />
+              <span>seconds</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>General</h2>
+          <div class="row">
+            <span class="label">Temperature</span>
+            <div class="seg">
+              <label><input type="radio" name="units" value="C" data-bind="units" /><span>°C</span></label>
+              <label><input type="radio" name="units" value="F" data-bind="units" /><span>°F</span></label>
+            </div>
+          </div>
+          <label class="row toggle"><input type="checkbox" data-bind="clock24" /><span>24-hour clock</span></label>
+          <label class="row toggle"><input type="checkbox" data-bind="showStats" /><span>Show small CPU/GPU readout on every face</span></label>
+        </div>
+
+        <div class="card" data-face="lava">
+          <h2>Lava lamp</h2>
+          <label class="row">
+            <span class="label">Follows</span>
+            <select data-bind="lava.sensor">
+              <option value="cpu">CPU temperature</option>
+              <option value="gpu">GPU temperature</option>
+              <option value="liquid">Coolant temperature</option>
+            </select>
+          </label>
+          <label class="row">
+            <span class="label">Colours</span>
+            <select data-bind="lava.palette" id="paletteSelect"></select>
+          </label>
+          <div class="row">
+            <span class="label">Cool → hot</span>
+            <span class="range-pair">
+              <input type="number" class="num" id="rangeLo" aria-label="Fully cool at (°C)" />
+              <span>to</span>
+              <input type="number" class="num" id="rangeHi" aria-label="Fully hot at (°C)" />
+              <span>°C</span>
+            </span>
+          </div>
+          <label class="row toggle"><input type="checkbox" data-bind="lava.showNumber" /><span>Show the temperature number</span></label>
+        </div>
+
+        <div class="card" data-face="porthole">
+          <h2>Weather</h2>
+          <p class="hint">Used by the porthole and by the pet (umbrella, beanie, sunglasses).</p>
+          <div class="row">
+            <span class="label">Location</span>
+            <strong id="placeNow">Not set</strong>
+          </div>
+          <form class="search" id="placeForm">
+            <input type="search" id="placeQuery" placeholder="Search a city…" autocomplete="off" />
+            <button type="submit">Search</button>
+            <button type="button" id="geoBtn" class="ghost">Use my location</button>
+          </form>
+          <ul class="results" id="placeResults"></ul>
+        </div>
+
+        <div class="card" data-face="day">
+          <h2>Day planner</h2>
+          <div class="row">
+            <span class="label">Work days</span>
+            <div class="chips" id="dayChips"></div>
+          </div>
+          <label class="stack">
+            <span class="label">Schedule <span class="hint inline">one block per line: <code>HH:MM Label</code>, finish with <code>HH:MM End</code></span></span>
+            <textarea data-bind="day.schedule" rows="10" spellcheck="false"></textarea>
+          </label>
+          <p class="hint">Names choose the colour: <span class="dot focus"></span>Focus/Work, <span class="dot break"></span>Break/Lunch, <span class="dot meeting"></span>Meeting/Standup/Call. Anything else gets its own colour.</p>
+          <label class="row inline">
+            <span>Warn</span>
+            <input type="number" min="0" max="60" data-bind="day.warn" class="num" />
+            <span>minutes before a block ends</span>
+          </label>
+        </div>
+
+        <div class="card" data-face="pet">
+          <h2>Pet</h2>
+          <label class="row"><span class="label">Name</span><input type="text" maxlength="16" data-bind="pet.name" /></label>
+          <div class="row">
+            <span class="label">Bedtime</span>
+            <span class="range-pair">
+              <input type="time" data-bind="pet.sleepFrom" />
+              <span>to</span>
+              <input type="time" data-bind="pet.sleepTo" />
+            </span>
+          </div>
+          <label class="row inline">
+            <span>Overheats at</span>
+            <input type="number" min="50" max="105" data-bind="pet.hot" class="num" />
+            <span>°C</span>
+          </label>
+          <p class="hint">It naps when your PC is idle for 15 minutes, gets excited when you game, sweats under load and tells you when breaks and meetings are coming.</p>
+        </div>
+
+        <div class="card">
+          <h2>Put it on your cooler</h2>
+          <ol class="steps">
+            <li>In NZXT CAM, open your Kraken's LCD settings and choose <strong>Web Integration</strong>.</li>
+            <li>Paste this link and apply. CAM adds <code>?kraken=1</code> itself.</li>
+          </ol>
+          <div class="link-row">
+            <input type="text" id="camLink" readonly />
+            <button type="button" id="copyLink">Copy</button>
+          </div>
+          <p class="hint">This link includes your current settings, so it also works if you set things up in a normal browser. If you change settings here later and the cooler doesn't update, paste the new link.</p>
+        </div>
+        <p class="foot">Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Not affiliated with NZXT.</p>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
