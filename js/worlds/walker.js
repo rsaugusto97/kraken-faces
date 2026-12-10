@@ -8,6 +8,7 @@
 
 import { clamp } from '../util.js';
 import { createHopper, createJelly } from '../motion.js';
+import { createLiquid } from './liquid.js';
 
 const TUBE = 1.25;
 const POP = 0.9;
@@ -73,12 +74,14 @@ export function shadow(g, D, L, sx = 1) {
 
 export function createWalker() {
   const jelly = createJelly();
+  const liquid = createLiquid();
   let hopper = null;
   const D = { phase: 'off', x: 0, y: 0, facing: 1, target: 'middle', flyP: 0, tubeT: 0, hop: null, vx: 0, rest: 1, landed: false, impact: 0, arrivedAt: 0 };
 
   const walker = {
     D,
     jelly,
+    liquid,
     get here() {
       return D.phase === 'here' || D.phase === 'walk' || D.phase === 'held' || D.phase === 'fly' || D.phase === 'swim' || D.phase === 'inside' || D.phase === 'ride';
     },
@@ -182,7 +185,7 @@ export function createWalker() {
         D.vy += ay * dt;
         D.x += D.vx * dt;
         D.y += D.vy * dt;
-        D.rest = 0;
+        D.rest = 1.06; // hanging pulls him a little taller (0 would squash him flat)
         if (Math.abs(D.vx) > 30 * u) D.facing = Math.sign(D.vx);
         return null;
       }
@@ -200,7 +203,7 @@ export function createWalker() {
         D.alpha = w.to.fade === false ? 1 : w.back ? clamp(p / 0.2) : clamp((1 - p) / 0.2);
         D.vx = ((b.x - a.x) / w.dur) * 0.5;
         if (Math.abs(b.x - a.x) > 4) D.facing = Math.sign(b.x - a.x);
-        D.rest = 0.4;
+        D.rest = 1;
         if (p >= 1) {
           if (w.back) {
             D.phase = 'walk';
@@ -233,7 +236,7 @@ export function createWalker() {
         D.x = D.rideX + Math.sin(D.rideT * 2.4) * 18 * u;
         D.vx = Math.cos(D.rideT * 2.4) * 40 * u;
         if (Math.sin(D.rideT * 2.4) > 0.98) D.facing = -D.facing;
-        D.rest = 0;
+        D.rest = 1;
         if (D.rideT > 3.4 || D.y < L.surfaceY + 320 * u) {
           D.phase = 'fly';
           D.flyT = 0;
@@ -246,17 +249,46 @@ export function createWalker() {
         // thrown: water drag slows him, a gentle sink pulls him down, the walls bounce him
         D.flyT += dt;
         const floor = (L.groundAt ? L.groundAt(D.x) : L.ground) + 10 * u;
+        // tossed hard enough upward, he leaps right out through the surface and falls back in
+        const top = L.surfaceY + 240 * u; // his feet when his head reaches the surface
+        if (!D.breach && D.y < top + 30 * u && D.vy < -500 * u) {
+          D.breach = true;
+          if (world.splash) world.splash(D.x, L, 1);
+          liquid.splash(D, L.scale, 0.8);
+        }
+        if (D.breach) {
+          // in the air: real gravity, no water drag
+          D.vy += 2600 * u * dt;
+          D.x += D.vx * dt;
+          D.y += D.vy * dt;
+          if (D.vy > 0 && D.y > top) {
+            // back in with a splash; the water slows him hard
+            D.breach = false;
+            D.vy *= 0.35;
+            D.vx *= 0.6;
+            if (world.splash) world.splash(D.x, L, 1.3);
+            liquid.splash(D, L.scale, 1);
+            jelly.impulse(-2.6);
+          }
+          if (D.x < 90 * u) (D.x = 90 * u), (D.vx = Math.abs(D.vx) * 0.5);
+          if (D.x > L.W - 90 * u) (D.x = L.W - 90 * u), (D.vx = -Math.abs(D.vx) * 0.5);
+          return null;
+        }
         D.vy += 900 * u * dt;
         const drag = Math.exp(-dt * 1.6);
         D.vx *= drag;
         D.vy *= drag;
         D.x += D.vx * dt;
         D.y += D.vy * dt;
-        D.rest = 0;
+        D.rest = 1;
         const m = 90 * u;
-        if (D.x < m) (D.x = m), (D.vx = Math.abs(D.vx) * 0.5), jelly.nudge(2);
-        if (D.x > L.W - m) (D.x = L.W - m), (D.vx = -Math.abs(D.vx) * 0.5), jelly.nudge(-2);
-        if (D.y < L.surfaceY + 240 * u) (D.y = L.surfaceY + 240 * u), (D.vy = Math.abs(D.vy) * 0.4), jelly.impulse(-1.5);
+        if (D.x < m) (D.x = m), (D.vx = Math.abs(D.vx) * 0.5), jelly.nudge(2), liquid.slosh(40);
+        if (D.x > L.W - m) (D.x = L.W - m), (D.vx = -Math.abs(D.vx) * 0.5), jelly.nudge(-2), liquid.slosh(-40);
+        if (D.y < top && D.vy < -500 * u && !D.breach) {
+          D.breach = true;
+          if (world.splash) world.splash(D.x, L, 1);
+          liquid.splash(D, L.scale, 0.8);
+        } else if (D.y < top) (D.y = top), (D.vy = Math.abs(D.vy) * 0.4), jelly.impulse(-1.5);
         if (D.y >= floor) {
           D.y = floor;
           const hit = clamp(D.vy / (900 * u));
@@ -267,12 +299,14 @@ export function createWalker() {
             D.landed = true;
             D.impact = hit;
             jelly.impulse(-2.4 * hit - 0.8);
+            liquid.splash(D, L.scale, hit);
           } else {
             D.phase = 'walk';
             D.vy = 0;
             D.landed = true;
             D.impact = Math.max(0.4, hit);
             jelly.impulse(-2);
+            liquid.splash(D, L.scale, Math.max(0.3, hit));
           }
         }
         return null;
@@ -381,6 +415,7 @@ export function createWalker() {
     /** A jolt to his jelly: + stretches him tall (a startle), - squashes (a landing). */
     kick(v) {
       jelly.impulse(v);
+      liquid.slosh((Math.random() < 0.5 ? -1 : 1) * Math.abs(v) * 18);
     },
     draw(g, box, L, dt, { top = 0, noShadow = false, tremble = 0, crouch = 0, sink = 0, clipY = null } = {}) {
       if (!walker.visible) return;
@@ -428,8 +463,10 @@ export function createWalker() {
       g.translate(D.x + jit, D.y + sink);
       g.transform(1, 0, lean, 1, 0, 0); // his tip trails behind
       g.scale(sx * sc, sy * sc);
-      g.drawImage(box, -320 * S, -(574 + top) * S, 640 * S, (640 + top) * S);
+      liquid.step(dt, D, S);
+      liquid.draw(g, box, -320 * S, -(574 + top) * S, 640 * S, (640 + top) * S, S);
       g.restore();
+      if (liquid.drops.length) liquid.drawDrops(g, S);
     },
   };
   return walker;

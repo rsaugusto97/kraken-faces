@@ -522,6 +522,8 @@ export function createSeaLife({ demo = false } = {}) {
     pf.x += pf.vx * 22 * u * dt * (1 - pf.puff) * (1 - pf.sleep);
     if (pf.x > L.X(0.68)) pf.vx = -1;
     if (pf.x < L.X(0.34)) pf.vx = 1;
+    // turns round smoothly (narrowing through side-on) instead of snapping
+    pf.face = (pf.face ?? pf.vx) + (pf.vx - (pf.face ?? pf.vx)) * Math.min(1, dt * 3);
     pf.yy = pf.y + (gy(pf.x) - 30 * u - pf.y) * pf.sleep + Math.sin(t * 0.8) * 16 * u * (1 - pf.sleep * 0.8);
     pf.cool -= dt;
     if (dripMoving && Math.hypot(pf.x - dx, pf.yy - (drip.headY || 0)) < 230 * u && pf.cool <= 0) {
@@ -635,21 +637,35 @@ export function createSeaLife({ demo = false } = {}) {
     {
       const sx = (sh.x ?? L.X(0.705)) + 26 * u;
       const sy = (sh.y ?? H * 0.5) - sh.rise * 40 * u + Math.sin(t * 0.7) * 6 * u;
-      g.save();
-      g.translate(sx, sy);
-      // curled up shy: tucked smaller, rocking
+      // drawn into its own little sprite, so the blush tints only the seahorse
       const c = sh.curl || 0;
-      g.rotate(Math.sin(t * 6) * 0.08 * c);
-      g.scale(1 - 0.18 * c, 1 - 0.25 * c);
-      seahorse(g, 0, 0, 1.4 * u, sh.dir > 0 ? 1 : -1, t, o.dark > 0.6 || c > 0.3 ? 1 : Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
-      if (sh.blush > 0.02) {
-        g.globalCompositeOperation = 'source-atop';
-        g.fillStyle = `rgba(255,120,170,${0.45 * sh.blush})`;
-        g.fillRect(-80 * u, -120 * u, 160 * u, 240 * u);
+      const sp = (sh.sprite ||= document.createElement('canvas'));
+      const half = Math.ceil(110 * u);
+      if (sp.width !== half * 2) {
+        sp.width = half * 2;
+        sp.height = half * 2;
       }
-      g.restore();
+      const b = sp.getContext('2d');
+      b.setTransform(1, 0, 0, 1, 0, 0);
+      b.clearRect(0, 0, sp.width, sp.height);
+      b.translate(half, half);
+      // curled up shy: tucked smaller, rocking
+      b.rotate(Math.sin(t * 6) * 0.08 * c);
+      b.scale(1 - 0.18 * c, 1 - 0.25 * c);
+      // it turns by narrowing through side-on, never by snapping to a mirror image
+      const face = clamp(sh.dir, -1, 1);
+      b.scale(Math.abs(face) < 0.25 ? 0.25 * Math.sign(face || 1) : face, 1);
+      seahorse(b, 0, 0, 1.4 * u, 1, t, o.dark > 0.6 || c > 0.3 ? 1 : Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
+      if (sh.blush > 0.02) {
+        b.setTransform(1, 0, 0, 1, 0, 0);
+        b.globalCompositeOperation = 'source-atop';
+        b.fillStyle = `rgba(255,120,170,${0.45 * sh.blush})`;
+        b.fillRect(0, 0, sp.width, sp.height);
+        b.globalCompositeOperation = 'source-over';
+      }
+      g.drawImage(sp, sx - half, sy - half);
     }
-    puffer(g, pf.x, pf.yy, 1.5 * u, pf.vx, t, pf.puff, pf.sleep > 0.5);
+    puffer(g, pf.x, pf.yy, 1.5 * u, Math.abs(pf.face ?? pf.vx) < 0.2 ? 0.2 * Math.sign(pf.face || 1) : pf.face ?? pf.vx, t, pf.puff, pf.sleep > 0.5);
   };
 
   life.drawFloor = (g, t, L) => {

@@ -17,6 +17,7 @@ import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
 import { giantKelp } from './kelp.js';
 import { createSeaLife } from './sealife.js';
 import { createPlayground } from './playground.js';
+import { createSchool } from './school.js';
 import { createCurrent, spring } from '../motion.js';
 import { createReefWeather } from './reefweather.js';
 
@@ -864,6 +865,8 @@ export function clamFront(g, x, y, u) {
 export function createAquariumDesk(opts = {}) {
   const life = createSeaLife({ demo: !!opts.demoLife });
   const play = opts.compact ? null : createPlayground();
+  const school = createSchool(opts.compact ? 22 : 56);
+  let prevCur = null;
   const view = createView();
   let cache = null;
   const bokeh = [];
@@ -1030,7 +1033,9 @@ export function createAquariumDesk(opts = {}) {
     layout(W, H, dpr = 1) {
       // compact: the cooler's round screen, a close-up of the same reef around Drip
       const compact = !!opts.compact;
-      const u = compact ? H / 860 : Math.min(H / 1080, W / 1700);
+      // the desktop is a wide landscape: things are drawn smaller so much more of the reef fits
+      const zoom = typeof location !== 'undefined' ? +(new URLSearchParams(location.search).get('zoom') || 1) : 1;
+      const u = compact ? H / 860 : Math.min(H / 1080, W / 1700) * zoom;
       const groundAt = compact
         ? (x) => H * 0.8 - Math.sin(clamp(x / W) * Math.PI) * H * 0.04 + Math.sin(x / W * 7) * 4 * u
         : (x) => H * 0.82 - Math.sin(clamp(x / W) * Math.PI) * H * 0.06 + Math.sin(x / W * 9) * 6 * u;
@@ -1069,6 +1074,13 @@ export function createAquariumDesk(opts = {}) {
     tubeAt() {
       return { x: 0, y: 0, a: 0 };
     },
+    /** Something broke the surface at x: rings spread, bubbles stream down, spray drifts. */
+    splash(x, L, k = 1) {
+      const { u } = L;
+      school.scare(x, L.surfaceY + 120 * L.u, 1.2 * k);
+      if (play) for (let i = 0; i < 3; i++) play.ripples.push({ x, r: (20 + i * 26) * u, a: 0.8 - i * 0.2, v: (110 + i * 40) * k });
+      for (let i = 0; i < 26 * k; i++) bubbles.push({ x: x + (R0() - 0.5) * 120 * u, y: L.surfaceY + between(20, 220) * u, r: between(2, 8) * u, v: between(30, 120) * u, ph: R0() * TAU });
+    },
     burst(L) {
       const { u } = L;
       for (let k = 0; k < 24; k++) {
@@ -1094,6 +1106,7 @@ export function createAquariumDesk(opts = {}) {
      */
     touch(x, y, L) {
       const { u } = L;
+      school.scare(x, y, 0.8);
       const b = L.spots.bed;
       if (b && Math.abs(x - b.x) < 130 * u && y > b.y - 110 * u && y < b.y + 40 * u) {
         // a tap on the shell: it opens for a look and lets out a breath of bubbles
@@ -1303,27 +1316,7 @@ export function createAquariumDesk(opts = {}) {
       const S = (world.season = seasonWeights(env.now || new Date()));
       const kelpCol = rgb(mix(seasonTint(mix(hex('#2c8a6e'), hex('#2a86b0'), 0.35), S), hex('#0e3a44'), o.dark * 0.7));
       const leafCol = rgb(mix(seasonTint(mix(hex('#45b585'), hex('#3a9ec4'), 0.35), S), hex('#14504c'), o.dark * 0.7));
-      // a shoal far away, turning slowly, and now and then a manta gliding past
-      shoal.x += shoal.dir * 18 * u * dt;
-      if (shoal.x > L.X(0.75)) shoal.dir = -1;
-      if (shoal.x < L.X(0.3)) shoal.dir = 1;
-      lg2.fillStyle = rgb(mix(hex('#2a78a8'), hex('#0a2244'), o.dark), 0.7);
-      for (let k = 0; k < 40; k++) {
-        const a = k * 2.39996;
-        const rr = Math.sqrt(k) * 16 * u;
-        const fx = shoal.x + Math.cos(a + t * 0.15) * rr * 1.8;
-        const fy = H * 0.3 + Math.sin(a + t * 0.15) * rr * 0.6 + Math.sin(t + k) * 3 * u;
-        lg2.save();
-        lg2.translate(fx, fy);
-        lg2.scale(shoal.dir, 1);
-        lg2.beginPath();
-        lg2.ellipse(0, 0, 9 * u, 3.2 * u, 0, 0, TAU);
-        lg2.moveTo(-7 * u, 0);
-        lg2.lineTo(-13 * u, -4 * u);
-        lg2.lineTo(-13 * u, 4 * u);
-        lg2.fill();
-        lg2.restore();
-      }
+      // now and then a manta gliding past, far off
       mantaAt -= dt;
       if (!manta && mantaAt <= 0) manta = { x: -300 * u, y: H * 0.2 };
       if (manta) {
@@ -1412,6 +1405,18 @@ export function createAquariumDesk(opts = {}) {
       g.fillRect(0, 0, W, H);
       // the old shipwreck out in the distance
       if (play) play.drawBack(g, t, L, o);
+      // the school of silver fish, out in the open water
+      {
+        const c = world.cursor;
+        const speed = c && prevCur ? Math.hypot(c.x - prevCur.x, c.y - prevCur.y) / Math.max(dt, 1e-3) : 0;
+        prevCur = c ? { x: c.x, y: c.y } : null;
+        const K = sets.K;
+        school.step(dt, L, {
+          drip, cursor: c ? { x: c.x, y: c.y, speed } : null, current: curAt, dark: o.dark,
+          hide: Math.max(K.storm, K.heavyrain, K.hail, K.fog * 0.5),
+        });
+        school.draw(g, t, L, o);
+      }
       // the near kelp: golden-green, sharper, and it leans away when Drip comes close
       {
         const ng = near.getContext('2d');
