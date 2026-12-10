@@ -5,7 +5,8 @@
 //   play=1 (real time)  cpu=0..1  garden=0..1  turtle=<secs until it comes by>
 
 import { loadSettings } from '../settings.js';
-import { createAquariumDesk } from '../worlds/aquarium2.js';
+import { createAquariumDesk as createV2 } from '../worlds/aquarium2.js';
+import { createAquariumDesk as createV3 } from '../worlds/aquarium3.js';
 import createPet from '../faces/pet.js';
 import { createCare } from '../care.js';
 import { useFakeWeather } from '../weather.js';
@@ -41,7 +42,8 @@ if (q.get('fx')) {
   document.body.appendChild(glc);
   fx = createFx(glc);
 }
-const world = createAquariumDesk({ theme, turtleAt: q.get('turtle') != null ? Number(q.get('turtle')) : 999, turtleDir: Number(q.get('tdir') || 1), turtleY: null });
+const V3 = q.get('v') === '3';
+const world = (V3 ? createV3 : createV2)({ theme, turtleAt: q.get('turtle') != null ? Number(q.get('turtle')) : 999, turtleDir: Number(q.get('tdir') || 1), turtleY: null });
 const pet = createPet();
 const care = createCare();
 const box = document.createElement('canvas');
@@ -88,7 +90,13 @@ function stepDrip(dt) {
     const p = clamp(D.flyP);
     const a = L.mouth;
     const land = { x: a.x + 70 * u, y: s.hatch.y };
-    if (p < 0.5) {
+    if (V3) {
+      // shoots out of the pipe's mouth to the left and lands on the sand
+      const b = s.hatch;
+      D.x = a.x + (b.x - a.x) * p;
+      D.y = a.y + 60 * u + (b.y - a.y - 60 * u) * p - Math.sin(p * Math.PI) * 90 * u;
+      D.facing = -1;
+    } else if (p < 0.5) {
       D.x = a.x;
       D.y = a.y + 300 * L.scale * D.popScale() * 1.2;
     } else {
@@ -97,7 +105,7 @@ function stepDrip(dt) {
       D.x = a.x + (land.x - a.x) * f;
       D.y = y0 + (land.y - y0) * f * f;
     }
-    D.facing = 1;
+    if (!V3) D.facing = 1;
     if (p >= 1) {
       D.phase = 'walk';
       D.target = to;
@@ -204,7 +212,11 @@ function frame(dt) {
     if (D.phase === 'pop') {
       const p = clamp(D.flyP);
       sc = D.popScale();
-      if (p < 0.5) {
+      if (V3) {
+        const k = Math.sin(p * Math.PI);
+        sx = 1 + 0.15 * k;
+        sy = 1 - 0.1 * k;
+      } else if (p < 0.5) {
         const wob = Math.sin(p * 40) * 0.04 * (1 - p * 2);
         sx = 1 - 0.12 - wob;
         sy = 1 + 0.2 + wob;

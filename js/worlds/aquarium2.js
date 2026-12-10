@@ -442,7 +442,7 @@ const SPECIES = [
   { body: '#4fd1b5', belly: '#d6fff4', fin: '#2a9c85', len: 44 },
 ];
 
-function drawFish(g, f, t, u, fog) {
+export function drawFish(g, f, t, u, fog) {
   const sp = f.sp;
   const L = sp.len * f.s * u;
   g.save();
@@ -504,7 +504,7 @@ function drawFish(g, f, t, u, fog) {
   void fog;
 }
 
-function drawMinnow(g, x, y, dir, s, t, ph) {
+export function drawMinnow(g, x, y, dir, s, t, ph) {
   g.save();
   g.translate(x, y);
   g.scale(dir, 1);
@@ -522,7 +522,7 @@ function drawMinnow(g, x, y, dir, s, t, ph) {
   g.restore();
 }
 
-function drawTurtle(g, x, y, s, dir, t) {
+export function drawTurtle(g, x, y, s, dir, t) {
   g.save();
   g.translate(x, y);
   g.scale(dir * s, s);
@@ -566,7 +566,7 @@ function drawTurtle(g, x, y, s, dir, t) {
   g.restore();
 }
 
-function drawCrab(g, x, y, s, t, walking, snap, hide) {
+export function drawCrab(g, x, y, s, t, walking, snap, hide) {
   g.save();
   g.translate(x, y);
   g.beginPath();
@@ -627,7 +627,7 @@ function drawCrab(g, x, y, s, t, walking, snap, hide) {
   g.restore();
 }
 
-function drawJelly(g, j, t, u, glowA) {
+export function drawJelly(g, j, t, u, glowA) {
   const s = j.s * u;
   const pulse = 1 + Math.sin(t * 2 + j.ph) * 0.12;
   g.save();
@@ -672,7 +672,7 @@ function readingRock(g, x, base, s) {
   g.fill();
 }
 
-function clam(g, x, base, s, t, open) {
+export function clam(g, x, base, s, t, open) {
   g.save();
   g.translate(x, base);
   g.scale(s, s);
@@ -1269,7 +1269,7 @@ export function createAquariumDesk(opts = {}) {
 
 // ---------- drawn every frame ----------
 
-function glow(g, x, y, r, col) {
+export function glow(g, x, y, r, col) {
   const gl = g.createRadialGradient(x, y, 0, x, y, r);
   gl.addColorStop(0, col);
   gl.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1277,7 +1277,7 @@ function glow(g, x, y, r, col) {
   g.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-function seaGrass(g, x, base, h, t, i, u, bend, col) {
+export function seaGrass(g, x, base, h, t, i, u, bend, col) {
   g.save();
   g.strokeStyle = col;
   g.lineCap = 'round';
@@ -1337,7 +1337,7 @@ function kelp(g, x, base, h, t, ph, u, bend) {
   g.restore();
 }
 
-function anemoneShape(g, x, base, s, t, i, color) {
+export function anemoneShape(g, x, base, s, t, i, color) {
   g.save();
   g.translate(x, base);
   g.strokeStyle = color;
@@ -1363,7 +1363,7 @@ function anemoneShape(g, x, base, s, t, i, color) {
   g.restore();
 }
 
-function flower(g, x, y, s, t, i) {
+export function flower(g, x, y, s, t, i) {
   if (s < 0.5) return;
   g.save();
   g.translate(x, y + Math.sin(t + i) * 3);
@@ -1496,7 +1496,7 @@ function drawTube(g, L, tube, flow, travel) {
   g.restore();
 }
 
-function surface(g, L, t, o, u) {
+export function surface(g, L, t, o, u) {
   const { W } = L;
   const y0 = L.surfaceY;
   const chop = 1 + (o.kind === 'storm' ? 2 : o.kind === 'rain' ? 0.8 : 0);
