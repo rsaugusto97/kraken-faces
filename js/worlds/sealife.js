@@ -257,7 +257,7 @@ export function seahorse(g, x, y, s, dir, t, blink = 0) {
 }
 
 /** A puffer: small and round, or puffed into a spiky ball. */
-export function puffer(g, x, y, s, dir, t, puff) {
+export function puffer(g, x, y, s, dir, t, puff, asleep = false) {
   g.save();
   g.translate(x, y);
   g.scale(dir * s, s);
@@ -304,7 +304,14 @@ export function puffer(g, x, y, s, dir, t, puff) {
     g.arc(sx * (r / 20), sy * (r / 20), 2.2, 0, TAU);
     g.fill();
   }
-  eye(g, r * 0.45, -r * 0.2, 6 + puff * 2, [1, 0], 0);
+  eye(g, r * 0.45, -r * 0.2, 6 + puff * 2, [1, 0], asleep ? 1 : 0);
+  if (asleep) {
+    g.strokeStyle = '#7a5020';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(r * 0.45, -r * 0.22, 5, 0.2, Math.PI - 0.2);
+    g.stroke();
+  }
   g.fillStyle = '#c06030';
   g.beginPath();
   if (puff > 0.3) g.ellipse(r * 0.85, r * 0.12, 3, 4, 0, 0, TAU);
@@ -380,6 +387,7 @@ export function createSeaLife({ demo = false } = {}) {
     if (cr.state === 'hidden') {
       cr.x = home;
       cr.hide = Math.min(1, cr.hide + dt * 3);
+      if (o.dark > 0.6) cr.timer = Math.max(cr.timer, 5);
       if (cr.timer <= 0 && !near(home, 220)) {
         cr.state = 'peek';
         cr.timer = 1.8;
@@ -395,6 +403,7 @@ export function createSeaLife({ demo = false } = {}) {
       }
     } else if (cr.state === 'walk' || cr.state === 'home') {
       cr.hide = Math.max(0, cr.hide - dt * 3);
+      if (o.dark > 0.6) cr.state = 'home';
       const target = cr.state === 'home' ? home : cr.tx;
       const v = (cr.state === 'home' && cr.scared ? 260 : 70) * u;
       const d = target - cr.x;
@@ -420,8 +429,9 @@ export function createSeaLife({ demo = false } = {}) {
         cr.timer = 2.2;
         cr.waved = true;
         life.events.push('wave');
-      } else if (cr.timer <= 0) {
+      } else if (cr.timer <= 0 || o.dark > 0.6) {
         cr.trips -= 1;
+        if (o.dark > 0.6) cr.trips = 0;
         if (cr.trips > 0) {
           cr.state = 'walk';
           cr.tx = clamp(cr.x + between(-160, 160) * u, W * 0.26, W * 0.45);
@@ -449,7 +459,7 @@ export function createSeaLife({ demo = false } = {}) {
 
     // --- turtle: drifts across now and then, and waves at Drip on the way
     turtleAt -= dt;
-    if (!tu && turtleAt <= 0) {
+    if (!tu && turtleAt <= 0 && o.dark < 0.6) {
       const dir = R() < 0.5 ? 1 : -1;
       tu = { dir, x: dir > 0 ? -200 * u : W + 200 * u, y: H * between(0.22, 0.36), waved: false, wave: 0 };
     }
@@ -473,10 +483,12 @@ export function createSeaLife({ demo = false } = {}) {
     if (!pf.init) {
       Object.assign(pf, { x: W * 0.58, y: H * 0.6, vx: 1, init: true });
     }
-    pf.x += pf.vx * 22 * u * dt * (1 - pf.puff);
+    const asleep = o.dark > 0.6;
+    pf.sleep = (pf.sleep || 0) + ((asleep ? 1 : 0) - (pf.sleep || 0)) * Math.min(1, dt * 0.5);
+    pf.x += pf.vx * 22 * u * dt * (1 - pf.puff) * (1 - pf.sleep);
     if (pf.x > W * 0.68) pf.vx = -1;
     if (pf.x < W * 0.34) pf.vx = 1;
-    pf.yy = pf.y + Math.sin(t * 0.8) * 16 * u;
+    pf.yy = pf.y + (gy(pf.x) - 30 * u - pf.y) * pf.sleep + Math.sin(t * 0.8) * 16 * u * (1 - pf.sleep * 0.8);
     pf.cool -= dt;
     if (dripMoving && Math.hypot(pf.x - dx, pf.yy - (drip.headY || 0)) < 230 * u && pf.cool <= 0) {
       pf.puffT = 3.2;
@@ -514,8 +526,8 @@ export function createSeaLife({ demo = false } = {}) {
     const { W, H, u } = L;
     for (const j of jellies) jelly(g, j.x, j.y, j.s, t, j.ph, 0.3 + o.dark, j.a * 0.9);
     if (tu) turtle(g, tu.x, tu.yy, 1.15 * u, tu.dir, t, tu.wave);
-    seahorse(g, W * 0.705 + 26 * u, H * 0.5 - sh.rise * 40 * u + Math.sin(t * 0.7) * 6 * u, 1.4 * u, sh.dir > 0 ? 1 : -1, t, Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
-    puffer(g, pf.x, pf.yy, 1.5 * u, pf.vx, t, pf.puff);
+    seahorse(g, W * 0.705 + 26 * u, H * 0.5 - sh.rise * 40 * u + Math.sin(t * 0.7) * 6 * u, 1.4 * u, sh.dir > 0 ? 1 : -1, t, o.dark > 0.6 ? 1 : Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
+    puffer(g, pf.x, pf.yy, 1.5 * u, pf.vx, t, pf.puff, pf.sleep > 0.5);
   };
 
   life.drawFloor = (g, t, L) => {

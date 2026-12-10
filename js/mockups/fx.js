@@ -8,7 +8,7 @@ void main(){ uv = p*0.5+0.5; uv.y = 1.0-uv.y; gl_Position = vec4(p,0.,1.); }`;
 const FS = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
-uniform sampler2D tex; uniform vec2 res; uniform float t, dark, surf, floorY, storm;
+uniform sampler2D tex; uniform vec2 res; uniform float t, dark, surf, floorY, storm, sunX, moon; uniform vec3 sunCol;
 
 float caustic(vec2 p){
   // classic iterated-sine water caustics
@@ -44,14 +44,16 @@ void main(){
   vec2 cp = vec2(uv.x*aspect, uv.y*2.2) * 1.3;
   float ca = caustic(cp + vec2(0.0, t*0.05));
   float floorMask = smoothstep(floorY-0.06, floorY+0.04, uv.y);
-  c += vec3(1.0,0.98,0.85) * ca * (0.22*floorMask + 0.05*under) * day * (1.0-storm*0.7);
+  c += sunCol * vec3(1.0,0.98,0.85) * ca * (0.22*floorMask + 0.05*under) * day * (1.0-storm*0.7);
+  c += vec3(0.5,0.7,1.0) * ca * 0.08 * floorMask * moon;
   // light shafts from the sun above, flickering with the waves
-  vec2 src = vec2(0.62, -0.25);
+  vec2 src = vec2(mix(0.5, sunX, day), -0.25);
   vec2 dir = uv - src; float ang = atan(dir.x, dir.y);
   float shafts = 0.5+0.5*sin(ang*38.0 + sin(ang*13.0 + t*0.35)*2.0 + t*0.2);
   shafts *= 0.5+0.5*sin(ang*17.0 - t*0.27);
   float fade = smoothstep(1.05, surf, uv.y) * under;
-  c += vec3(0.85,0.97,1.0) * pow(shafts, 3.0) * fade * 0.12 * day * (1.0-storm*0.8);
+  c += sunCol * pow(shafts, 3.0) * fade * 0.12 * day * (1.0-storm*0.8);
+  c += vec3(0.55,0.72,1.0) * pow(shafts, 3.0) * fade * 0.09 * moon;
   // depth haze: the far middle of the water gets a little milky
   float haze = smoothstep(0.35, 0.75, uv.y) * (1.0 - floorMask) * 0.03 * under;
   c = mix(c, vec3(0.55,0.82,0.92)*mix(1.0,0.25,dark), haze);
@@ -93,9 +95,9 @@ export function createFx(canvas) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const U = (n) => gl.getUniformLocation(prog, n);
-  const u = { res: U('res'), t: U('t'), dark: U('dark'), surf: U('surf'), floorY: U('floorY'), storm: U('storm') };
+  const u = { res: U('res'), t: U('t'), dark: U('dark'), surf: U('surf'), floorY: U('floorY'), storm: U('storm'), sunX: U('sunX'), moon: U('moon'), sunCol: U('sunCol') };
   return {
-    draw(src, { t, dark, surf, floorY, storm }) {
+    draw(src, { t, dark, surf, floorY, storm, sunX = 0.62, moon = 0, sunCol = [0.85, 0.97, 1.0] }) {
       if (canvas.width !== src.width || canvas.height !== src.height) {
         canvas.width = src.width;
         canvas.height = src.height;
@@ -108,6 +110,9 @@ export function createFx(canvas) {
       gl.uniform1f(u.surf, surf);
       gl.uniform1f(u.floorY, floorY);
       gl.uniform1f(u.storm, storm);
+      gl.uniform1f(u.sunX, sunX);
+      gl.uniform1f(u.moon, moon);
+      gl.uniform3f(u.sunCol, sunCol[0], sunCol[1], sunCol[2]);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
   };

@@ -51,6 +51,7 @@ const box = document.createElement('canvas');
 const bg = box.getContext('2d');
 const home = { garden: Number(q.get('garden') || 0.6), watered: 0 };
 
+const SPEED = Number(q.get('speed') || 1);
 const TUBE = 1.25;
 const POP = 0.9;
 const HOP = 0.42;
@@ -187,7 +188,7 @@ function frame(dt) {
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
   }
-  const now = new Date(base.getTime() + T * 1000);
+  const now = new Date(base.getTime() + T * 1000 * SPEED);
   const env = { settings, sys, dt, t: T, now, kraken: false, dayStatus: dayStatus(settings.day, now) };
   env.care = care.step(env);
   env.home = home;
@@ -277,7 +278,7 @@ function frame(dt) {
   }
   if (D.phase === 'here' && D.doing === 'read') book(g, D.x, D.y - 70 * L.u, 0.9 * L.u, T);
   world.front(g, env, L);
-  if (fx) fx.draw(canvas, { t: T, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.o.kind === 'storm' ? 1 : 0 });
+  if (fx) fx.draw(canvas, { t: T, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.o.kind === 'storm' ? 1 : 0, ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
 }
 
 window.__mock = {

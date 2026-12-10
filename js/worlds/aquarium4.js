@@ -649,6 +649,10 @@ export function createAquariumDesk(opts = {}) {
   const snow = [];
   const kelpLean = [];
   const prints = [];
+  let anemR = 0;
+  const plank = [];
+  const sparks = [];
+  let coralR = 0;
   let wasMoving = false;
   let near = null;
   const bubbles = [];
@@ -681,6 +685,8 @@ export function createAquariumDesk(opts = {}) {
     near = document.createElement('canvas');
     near.width = Math.ceil(W / 2);
     near.height = Math.ceil(H / 2);
+    plank.length = 0;
+    for (let i = 0; i < 140; i++) plank.push({ x: R0() * W, y: R0() * H * 0.85, z: R0(), ph: R0() * TAU, sp: between(0.6, 2.2) });
     snow.length = 0;
     for (let i = 0; i < 160; i++) snow.push({ x: R0() * W, y: R0() * H, z: R0(), ph: R0() * TAU });
     bokeh.length = 0;
@@ -748,16 +754,33 @@ export function createAquariumDesk(opts = {}) {
       const drip = env.drip;
       const grey = clamp(o.cover * 0.3 + (o.kind === 'storm' ? 0.4 : 0) + (o.kind === 'rain' ? 0.15 : 0), 0, 0.75);
       const day = 1 - o.dark;
+      // the light of the hour: rosy at dawn, golden late in the day, moonlit blue at night;
+      // the sun's beams come from the left in the morning and the right in the evening
+      const hr = env.now ? env.now.getHours() + env.now.getMinutes() / 60 : 12;
+      const golden = clamp(o.dusk) * day * (1 - grey * 0.6);
+      const dawnK = hr < 12 ? golden : 0;
+      const eveK = hr < 12 ? 0 : golden;
+      const sunX = 0.12 + clamp((hr - 7.5) / 9) * 0.8;
+      const sunCol = [
+        1 * (1 - eveK) * (1 - dawnK) * 0.85 + dawnK * 1.0 + eveK * 1.0,
+        0.97 * (1 - eveK - dawnK) + dawnK * 0.8 + eveK * 0.78,
+        1.0 * (1 - eveK - dawnK) + dawnK * 0.88 + eveK * 0.5,
+      ];
+      L.light = { dawnK, eveK, sunX, sunCol, moon: o.dark };
       let top = mix(mix(C.top, C.stormTop, grey), C.nightTop, o.dark);
-      top = mix(top, C.dusk, o.dusk * 0.4 * day);
+      top = mix(top, hex('#ffc6d6'), dawnK * 0.5);
+      top = mix(top, hex('#ffc07a'), eveK * 0.55);
+      let midC = mix(C.mid, C.nightTop, o.dark);
+      midC = mix(midC, hex('#9a7fc0'), dawnK * 0.25);
+      midC = mix(midC, hex('#c08060'), eveK * 0.3);
       const wg = g.createLinearGradient(0, 0, 0, H);
       wg.addColorStop(0, rgb(top));
-      wg.addColorStop(0.45, rgb(mix(C.mid, C.nightTop, o.dark)));
+      wg.addColorStop(0.45, rgb(midC));
       wg.addColorStop(1, rgb(mix(C.deep, C.nightDeep, o.dark)));
       g.fillStyle = wg;
       g.fillRect(0, 0, W, H);
       const lg = g.createRadialGradient(W * 0.5, -H * 0.15, 0, W * 0.5, -H * 0.15, H);
-      lg.addColorStop(0, `rgba(230,255,255,${0.6 * day * (1 - grey * 0.6)})`);
+      lg.addColorStop(0, `rgba(230,255,255,${0.6 * day * (1 - grey * 0.6) * (1 - golden * 0.6)})`);
       lg.addColorStop(1, 'rgba(230,255,255,0)');
       g.fillStyle = lg;
       g.fillRect(0, 0, W, H);
@@ -801,8 +824,9 @@ export function createAquariumDesk(opts = {}) {
         const bw = 260 * u;
         const pulse = 0.85 + Math.sin(t * 0.5) * 0.15;
         const bg2 = g.createLinearGradient(0, 0, 0, H * 0.8);
-        bg2.addColorStop(0, `rgba(255,255,235,${0.16 * day * pulse * (1 - grey)})`);
-        bg2.addColorStop(1, 'rgba(255,255,235,0)');
+        const bc = `${Math.round(255 * Math.min(1, L.light.sunCol[0]))},${Math.round(255 * Math.min(1, L.light.sunCol[1]))},${Math.round(255 * Math.min(1, L.light.sunCol[2]))}`;
+        bg2.addColorStop(0, `rgba(${bc},${(0.16 + golden * 0.1) * day * pulse * (1 - grey)})`);
+        bg2.addColorStop(1, `rgba(${bc},0)`);
         g.fillStyle = bg2;
         g.beginPath();
         g.moveTo(bx - bw * 0.3 + 120 * u, 0);
@@ -947,6 +971,24 @@ export function createAquariumDesk(opts = {}) {
       g.fillStyle = fg;
       g.fillRect(0, H * 0.5, W, H * 0.35);
       g.drawImage(cache.ground, 0, 0, W, H);
+      // morning mist lying over the sand, drifting slowly
+      if (L.light.dawnK > 0.02) {
+        for (let k = 0; k < 5; k++) {
+          const mx = ((k * 0.27 + t * 0.004) % 1.3 - 0.15) * W;
+          const my = H * (0.74 + (k % 2) * 0.05);
+          const mr = (380 + k * 60) * u;
+          const mg = g.createRadialGradient(mx, my, 0, mx, my, mr);
+          mg.addColorStop(0, `rgba(255,225,235,${0.3 * L.light.dawnK})`);
+          mg.addColorStop(1, 'rgba(255,225,235,0)');
+          g.save();
+          g.translate(mx, my);
+          g.scale(1, 0.28);
+          g.translate(-mx, -my);
+          g.fillStyle = mg;
+          g.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+          g.restore();
+        }
+      }
       // caustics dancing over the sand, strongest in the sun pool around Drip
       if (day > 0.05) {
         const gyc = L.groundAt;
@@ -1008,23 +1050,99 @@ export function createAquariumDesk(opts = {}) {
       tuft(W * 0.525, 52 * u, 4, ['#8ee89a', '#2e8f58'], 6);
       tuft(W * 0.6, 66 * u, 4, ['#9ff0d0', '#2f8f78'], 7);
       tuft(W * 0.665, 46 * u, 3, ['#a6f0b0', '#3a9a64'], 8);
-      const bubbleClump = (x, s, pal) => {
-        const pts = [[-0.5, 0.1, 0.5], [0.4, 0.15, 0.45], [0, -0.35, 0.55], [-0.2, 0.3, 0.4], [0.55, -0.2, 0.35]];
-        for (const [dx, dy, r] of pts) {
-          const cx = x + dx * s;
-          const cy = gy(x) - s * 0.35 + dy * s;
-          const bg = g.createRadialGradient(cx - r * s * 0.35, cy - r * s * 0.4, r * s * 0.1, cx, cy, r * s);
-          bg.addColorStop(0, pal[0]);
-          bg.addColorStop(0.55, pal[1]);
-          bg.addColorStop(1, pal[2]);
-          g.fillStyle = bg;
-          g.beginPath();
-          g.arc(cx, cy, r * s, 0, TAU);
-          g.fill();
+      // a pink anemone and a purple soft coral: they pull in when Drip bounds past, and glow at night
+      const nearDrip = (x, r) => drip && drip.visible && Math.abs(drip.x - x) < r * u;
+      anemR += ((nearDrip(W * 0.2, 230) && drip.moving ? 1 : 0) - anemR) * Math.min(1, dt * (anemR < 0.5 ? 6 : 0.8));
+      coralR += ((nearDrip(W * 0.77, 230) && drip.moving ? 1 : 0) - coralR) * Math.min(1, dt * (coralR < 0.5 ? 6 : 0.7));
+      {
+        const ax = W * 0.2;
+        const ay = gy(ax) + 8 * u;
+        // stalk
+        const sg2 = g.createLinearGradient(ax - 22 * u, 0, ax + 22 * u, 0);
+        sg2.addColorStop(0, '#ffc2d4');
+        sg2.addColorStop(1, '#d86a92');
+        g.fillStyle = sg2;
+        g.beginPath();
+        g.moveTo(ax - 24 * u, ay);
+        g.quadraticCurveTo(ax - 18 * u, ay - 30 * u, ax - 26 * u, ay - 46 * u);
+        g.lineTo(ax + 26 * u, ay - 46 * u);
+        g.quadraticCurveTo(ax + 18 * u, ay - 30 * u, ax + 24 * u, ay);
+        g.fill();
+        // tentacles: long and waving when open, curled in when startled
+        const n = 15;
+        const open = 1 - anemR * 0.75;
+        g.lineCap = 'round';
+        for (let pass = 0; pass < 2; pass++) {
+          for (let k = 0; k < n; k++) {
+            const f = k / (n - 1);
+            const back = (k % 2 === 0) === (pass === 0);
+            if (!back && pass === 0) continue;
+            const base = -Math.PI / 2 + (f - 0.5) * 2.4;
+            const len = (52 + (k % 3) * 10) * u * open;
+            const sway = Math.sin(t * 1.3 + k * 0.6) * 0.25 + (W * 0.5 - ax > 0 ? 0.1 : -0.1);
+            const bx = ax + (f - 0.5) * 44 * u;
+            const by = ay - 46 * u;
+            const a1 = base + sway * 0.6;
+            const mx = bx + Math.cos(a1) * len * 0.5;
+            const my = by + Math.sin(a1) * len * 0.5;
+            const a2 = a1 + sway + (f - 0.5) * 0.5 * open + anemR * (0.5 - f) * 2;
+            const ex = mx + Math.cos(a2) * len * 0.5;
+            const ey = my + Math.sin(a2) * len * 0.5;
+            g.strokeStyle = pass === 0 ? '#e7739c' : '#ff9cc0';
+            g.lineWidth = (pass === 0 ? 8 : 9) * u;
+            g.beginPath();
+            g.moveTo(bx, by);
+            g.quadraticCurveTo(mx, my, ex, ey);
+            g.stroke();
+            g.fillStyle = pass === 0 ? '#ffd0e0' : '#fff0f6';
+            g.beginPath();
+            g.arc(ex, ey, 5.5 * u, 0, TAU);
+            g.fill();
+            if (o.dark > 0.05) glow(g, ex, ey, 26 * u, `rgba(255,140,200,${0.45 * o.dark})`);
+          }
         }
-      };
-      bubbleClump(W * 0.2, 46 * u, ['#ffd6e4', '#ff86ad', '#c0507c']);
-      bubbleClump(W * 0.77, 38 * u, ['#e6d6ff', '#a986f0', '#6c4fbf']);
+      }
+      {
+        const cx = W * 0.77;
+        const cy = gy(cx) + 8 * u;
+        const r2 = rng(77);
+        const tips = [];
+        const branch = (x, y, a, len, w, d) => {
+          const ex = x + Math.cos(a) * len;
+          const ey = y + Math.sin(a) * len;
+          g.strokeStyle = d > 1 ? '#8a6ad8' : '#a98cf0';
+          g.lineWidth = w;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(x, y);
+          g.quadraticCurveTo(x + Math.cos(a + 0.3) * len * 0.5, y + Math.sin(a + 0.3) * len * 0.5, ex, ey);
+          g.stroke();
+          if (d <= 0) {
+            tips.push([ex, ey, w]);
+            return;
+          }
+          const sway = Math.sin(t * 0.9 + d) * 0.06;
+          branch(ex, ey, a - 0.42 - r2() * 0.2 + sway, len * 0.78, w * 0.78, d - 1);
+          branch(ex, ey, a + 0.38 + r2() * 0.2 + sway, len * 0.74, w * 0.78, d - 1);
+        };
+        branch(cx, cy, -Math.PI / 2 - 0.15, 40 * u, 18 * u, 3);
+        // polyps: little star flowers that open and close, and snap shut when startled
+        tips.forEach(([x, y, w], i) => {
+          const open = clamp(0.55 + 0.45 * Math.sin(t * 0.7 + i * 1.7)) * (1 - coralR);
+          g.fillStyle = '#c4b0ff';
+          g.beginPath();
+          g.arc(x, y, w * 0.75, 0, TAU);
+          g.fill();
+          g.fillStyle = 'rgba(255,255,255,0.95)';
+          for (let k = 0; k < 8; k++) {
+            const a2 = (k / 8) * TAU + t * 0.2;
+            g.beginPath();
+            g.ellipse(x + Math.cos(a2) * w * 0.9 * open, y + Math.sin(a2) * w * 0.9 * open, w * 0.32 * open + 0.5, w * 0.14 * open + 0.5, a2, 0, TAU);
+            g.fill();
+          }
+          if (o.dark > 0.05) glow(g, x, y, 22 * u, `rgba(190,160,255,${0.5 * o.dark * (0.4 + open * 0.6)})`);
+        });
+      }
       // the garden next to his spot: sprouts that grow and flower when he waters them
       garden = env.home ? env.home.garden : garden;
       const gx = L.spots.garden.x + 90 * u;
@@ -1180,15 +1298,84 @@ export function createAquariumDesk(opts = {}) {
       if (o.dark > 0.02) {
         g.fillStyle = `rgba(4,10,40,${0.42 * o.dark})`;
         g.fillRect(0, 0, W, H);
+        const ng = g.createLinearGradient(0, H * 0.75, 0, H);
+        ng.addColorStop(0, 'rgba(4,10,40,0)');
+        ng.addColorStop(1, `rgba(4,10,40,${0.35 * o.dark})`);
+        g.fillStyle = ng;
+        g.fillRect(0, H * 0.75, W, H * 0.25);
         g.save();
         g.globalCompositeOperation = 'lighter';
         glow(g, L.mouth.x, L.mouth.y, 200 * u, `rgba(90,220,255,${0.4 * o.dark})`);
-        // the reef glows at night: soft coloured lights in the distance, the pipe, the clumps
-        const lights = [[0.08, 0.72, '255,120,190'], [0.2, 0.3, '120,230,255'], [0.3, 0.7, '190,140,255'], [0.62, 0.72, '255,170,120'], [0.7, 0.35, '120,255,220'], [0.82, 0.74, '255,120,190'], [0.95, 0.7, '190,140,255'], [0.45, 0.25, '120,230,255']];
-        lights.forEach(([fx, fy, col], i) => glow(g, W * fx, H * fy, (90 + (i % 3) * 40) * u, `rgba(${col},${o.dark * (0.22 + 0.12 * Math.sin(t * 0.9 + i * 1.3))})`));
-        glow(g, W * 0.2, L.groundAt(W * 0.2) - 20 * u, 70 * u, `rgba(255,140,190,${0.35 * o.dark})`);
-        glow(g, W * 0.77, L.groundAt(W * 0.77) - 20 * u, 60 * u, `rgba(190,150,255,${0.35 * o.dark})`);
         for (const f of [0.2, 0.5, 0.8]) glow(g, L.pipeX, L.elbowY * f, 90 * u, `rgba(90,220,255,${0.18 * o.dark})`);
+        g.restore();
+      }
+      // night: glowing plankton everywhere, and a sparkling wake wherever Drip moves
+      if (o.dark > 0.05) {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        for (const p of plank) {
+          p.x += Math.sin(t * 0.2 + p.ph) * 6 * u * dt;
+          p.y += Math.cos(t * 0.17 + p.ph) * 4 * u * dt;
+          const tw = 0.35 + 0.65 * Math.max(0, Math.sin(t * p.sp + p.ph));
+          if (p.z > 0.6) glow(g, p.x, p.y, (6 + p.z * 8) * u, `rgba(90,255,220,${0.3 * tw * o.dark})`);
+          g.fillStyle = `rgba(170,255,245,${0.85 * tw * o.dark})`;
+          g.beginPath();
+          g.arc(p.x, p.y, (1.3 + p.z * 2.2) * u, 0, TAU);
+          g.fill();
+        }
+        const dr = env.drip;
+        if (dr && dr.visible && dr.moving) {
+          for (let k = 0; k < 3; k++) sparks.push({ x: dr.x + between(-60, 60) * u, y: dr.y - between(0, 120) * u, vx: between(-20, 20) * u, vy: between(-40, -10) * u, a: 1 });
+        }
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const sp = sparks[i];
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+          sp.a -= dt * 0.7;
+          if (sp.a <= 0) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          glow(g, sp.x, sp.y, 14 * u, `rgba(120,255,235,${0.5 * sp.a * o.dark})`);
+          g.fillStyle = `rgba(220,255,250,${sp.a * o.dark})`;
+          g.beginPath();
+          g.arc(sp.x, sp.y, 1.8 * u, 0, TAU);
+          g.fill();
+        }
+        g.restore();
+      }
+      // colour grade for the hour: rosy at dawn, golden in the evening, with the sun's glow on its side
+      if (L.light && (L.light.dawnK > 0.02 || L.light.eveK > 0.02)) {
+        const { dawnK, eveK, sunX } = L.light;
+        g.save();
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = eveK > dawnK ? `rgba(255,178,105,${0.7 * eveK})` : `rgba(255,200,225,${0.55 * dawnK})`;
+        g.fillRect(0, 0, W, H);
+        g.globalCompositeOperation = 'screen';
+        const sx = W * sunX;
+        const sg = g.createRadialGradient(sx, -H * 0.1, 0, sx, -H * 0.1, H * 1.1);
+        const col = eveK > dawnK ? '255,170,80' : '255,160,200';
+        sg.addColorStop(0, `rgba(${col},${0.45 * Math.max(dawnK, eveK)})`);
+        sg.addColorStop(0.5, `rgba(${col},${0.12 * Math.max(dawnK, eveK)})`);
+        sg.addColorStop(1, `rgba(${col},0)`);
+        g.fillStyle = sg;
+        g.fillRect(0, 0, W, H);
+        g.restore();
+      }
+      // moonlight pooling on the sand
+      if (o.dark > 0.3) {
+        const mx = W * 0.5;
+        const my = L.groundAt(mx) + 40 * u;
+        g.save();
+        g.globalCompositeOperation = 'screen';
+        const mg = g.createRadialGradient(mx, my, 0, mx, my, 520 * u);
+        mg.addColorStop(0, `rgba(120,160,255,${0.22 * o.dark})`);
+        mg.addColorStop(1, 'rgba(120,160,255,0)');
+        g.translate(mx, my);
+        g.scale(1, 0.25);
+        g.translate(-mx, -my);
+        g.fillStyle = mg;
+        g.fillRect(mx - 520 * u, my - 520 * u, 1040 * u, 1040 * u);
         g.restore();
       }
       if (env.flash != null) flash = Math.max(flash, env.flash);
