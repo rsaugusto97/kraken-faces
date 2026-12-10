@@ -7,8 +7,8 @@
 //!   "presenting", or "ok" (SHQueryUserNotificationState)
 //! - desktop: the desktop itself is in front (the foreground window is Progman/WorkerW)
 //! - app, title: the program in front (its .exe name) and its window title
-//! - mic, cam: the app using the microphone / camera right now, if any (the privacy
-//!   consent store Windows keeps for its own "in use" icons)
+//! - mic, cam: the apps using the microphone / camera right now (the privacy consent
+//!   store Windows keeps for its own "in use" icons); the brain ignores always-on ones
 //! - cpu, ram, gpu: percent busy / in use (gpu = the 3D engines, from performance counters)
 //!
 //! `media`, when it changes: what's playing (title, artist, the app) and whether it's playing.
@@ -28,8 +28,8 @@ pub struct Reading {
     pub desktop: bool,
     pub app: String,
     pub title: String,
-    pub mic: Option<String>,
-    pub cam: Option<String>,
+    pub mic: Vec<String>,
+    pub cam: Vec<String>,
 }
 
 #[cfg(windows)]
@@ -112,7 +112,7 @@ mod win {
 
     /// Who is using the microphone or webcam right now: Windows records a start and stop
     /// time per app; a start with no stop means "in use".
-    pub fn device_user(kind: &str) -> Option<String> {
+    pub fn device_users(kind: &str) -> Vec<String> {
         let base = format!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\{kind}");
         let open = |path: &str| -> Option<HKEY> {
             let p = wide(path);
@@ -123,15 +123,15 @@ mod win {
         let in_use = |k: HKEY, sub: &str| -> bool {
             matches!((qword(k, sub, "LastUsedTimeStart"), qword(k, sub, "LastUsedTimeStop")), (Some(s), Some(0)) if s > 0)
         };
-        let root = open(&base)?;
-        let mut found = None;
+        let Some(root) = open(&base) else { return Vec::new() };
+        let mut found = Vec::new();
         for sub in subkeys(root) {
             if sub == "NonPackaged" {
                 if let Some(np) = open(&format!("{base}\\NonPackaged")) {
                     for app in subkeys(np) {
                         if in_use(np, &app) {
                             // the key is the exe's path with # for \
-                            found = Some(app.rsplit('#').next().unwrap_or(&app).to_lowercase());
+                            found.push(app.rsplit('#').next().unwrap_or(&app).to_lowercase());
                         }
                     }
                     unsafe {
@@ -140,10 +140,7 @@ mod win {
                 }
             } else if in_use(root, &sub) {
                 // a packaged app: "Microsoft.Teams_8wekyb3d8bbwe" -> "microsoft.teams"
-                found = Some(sub.split('_').next().unwrap_or(&sub).to_lowercase());
-            }
-            if found.is_some() {
-                break;
+                found.push(sub.split('_').next().unwrap_or(&sub).to_lowercase());
             }
         }
         unsafe {
@@ -287,8 +284,8 @@ pub fn read() -> Reading {
         desktop,
         app: win::exe_of(fg),
         title: win::title_of(fg),
-        mic: win::device_user("microphone"),
-        cam: win::device_user("webcam"),
+        mic: win::device_users("microphone"),
+        cam: win::device_users("webcam"),
     }
 }
 
