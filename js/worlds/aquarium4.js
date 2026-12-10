@@ -277,33 +277,64 @@ function paintGround(L) {
   g.beginPath();
   for (let x = 0; x <= W; x += 10 * u) (x ? g.lineTo(x, gy(x) + 1.5 * u) : g.moveTo(x, gy(x) + 1.5 * u));
   g.stroke();
-  // soft ripples following the mound
   g.save();
   g.beginPath();
   g.moveTo(0, H);
   for (let x = 0; x <= W; x += 10 * u) g.lineTo(x, gy(x));
   g.lineTo(W, H);
   g.clip();
-  for (let i = 1; i < 9; i++) {
-    const dy = i * i * 3.2 * u + 14 * u;
-    g.strokeStyle = `rgba(190,150,95,${0.12 + i * 0.015})`;
-    g.lineWidth = (1.5 + i * 0.4) * u;
-    g.beginPath();
-    for (let x = 0; x <= W; x += 14 * u) {
-      const y = gy(x) + dy + Math.sin(x * 0.006 + i * 1.3) * (3 + i) * u;
-      if (x === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+  // broad dunes: a lit face and a soft shadow behind each crest, flatter as they come closer
+  const dunes = [[0.06, 0.9, 0.3], [0.2, 2.3, 0.5], [0.4, 4.1, 0.8]];
+  for (const [d, ph, k] of dunes) {
+    const crest = (x) => gy(x) + (H - gy(x)) * d + Math.sin(x / W * 5 + ph) * 16 * u * (1 + k) + Math.sin(x / W * 13 + ph * 2) * 5 * u;
+    const thick = (26 + k * 50) * u;
+    // shadow below the crest
+    for (let j = 0; j < 6; j++) {
+      g.strokeStyle = `rgba(185,140,85,${0.06 - j * 0.008})`;
+      g.lineWidth = thick * (0.3 + j * 0.2);
+      g.beginPath();
+      for (let x = -20 * u; x <= W + 20 * u; x += 16 * u) {
+        const y = crest(x) + thick * (0.2 + j * 0.1);
+        x < 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+      }
+      g.stroke();
     }
-    g.stroke();
-    g.strokeStyle = `rgba(255,252,240,${0.18 + i * 0.02})`;
+    // the lit edge of the crest
+    g.strokeStyle = 'rgba(255,250,232,0.55)';
+    g.lineWidth = (2 + k * 2) * u;
     g.beginPath();
-    for (let x = 0; x <= W; x += 14 * u) {
-      const y = gy(x) + dy - g.lineWidth + Math.sin(x * 0.006 + i * 1.3) * (3 + i) * u;
-      if (x === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+    for (let x = -20 * u; x <= W + 20 * u; x += 16 * u) {
+      const y = crest(x) - 2 * u;
+      x < 0 ? g.moveTo(x, y) : g.lineTo(x, y);
     }
     g.stroke();
   }
+  // fine ripple texture: short wavy marks, smaller and tighter toward the far edge
+  const rr = rng(57);
+  for (let i = 0; i < 520; i++) {
+    const x = rr() * W;
+    const f = Math.pow(rr(), 1.4);
+    const y = gy(x) + 10 * u + f * (H - gy(x));
+    const s2 = 0.35 + f * 1.4;
+    const len = (14 + rr() * 22) * u * s2;
+    g.strokeStyle = `rgba(190,148,95,${0.1 + f * 0.12})`;
+    g.lineWidth = (1 + f * 1.6) * u;
+    g.beginPath();
+    g.moveTo(x - len / 2, y);
+    g.quadraticCurveTo(x, y - 3 * u * s2, x + len / 2, y + 1 * u * s2);
+    g.stroke();
+    g.strokeStyle = `rgba(255,252,238,${0.14 + f * 0.12})`;
+    g.beginPath();
+    g.moveTo(x - len / 2, y - 1.6 * u * s2);
+    g.quadraticCurveTo(x, y - 4.6 * u * s2, x + len / 2, y - 0.6 * u * s2);
+    g.stroke();
+  }
+  // the near sand goes a little deeper and warmer
+  const nb = g.createLinearGradient(0, H * 0.88, 0, H);
+  nb.addColorStop(0, 'rgba(190,140,80,0)');
+  nb.addColorStop(1, 'rgba(170,120,70,0.22)');
+  g.fillStyle = nb;
+  g.fillRect(0, H * 0.88, W, H * 0.12);
   g.restore();
   // soft light dapples on the sand
   g.save();
@@ -342,24 +373,99 @@ function paintGround(L) {
   g.fillRect(0, 0, W, H * 2);
   g.restore();
   g.restore();
-  // a few pebbles and a shell, placed
+  // a few things on the sand, sparse: pebbles, a spiral shell, a scallop, a sand dollar
+  const shadow = (x, y, rx) => {
+    g.fillStyle = 'rgba(120,85,45,0.22)';
+    g.beginPath();
+    g.ellipse(x + rx * 0.2, y + rx * 0.35, rx * 1.2, rx * 0.35, 0, 0, TAU);
+    g.fill();
+  };
   const peb = (x, dy, s) => {
     const y = gy(x) + dy;
-    g.fillStyle = 'rgba(120,90,50,0.25)';
-    g.beginPath();
-    g.ellipse(x + s * 0.3, y + s * 0.5, s * 1.3, s * 0.4, 0, 0, TAU);
-    g.fill();
+    shadow(x, y, s);
     g.save();
     g.translate(x, y);
-    g.scale(1, 0.75);
-    ball(g, 0, 0, s, '#ffffff', '#c3cdd2', '#7d8c95');
+    g.scale(1, 0.72);
+    ball(g, 0, 0, s, '#ffffff', '#c8d0d4', '#7f8e96');
     g.restore();
   };
-  peb(W * 0.3, 40 * u, 10 * u);
-  peb(W * 0.32, 52 * u, 7 * u);
-  peb(W * 0.58, 70 * u, 12 * u);
-  peb(W * 0.6, 60 * u, 7 * u);
-  peb(W * 0.7, 30 * u, 8 * u);
+  const spiral = (x, dy, s) => {
+    const y = gy(x) + dy;
+    shadow(x, y, s * 1.1);
+    g.save();
+    g.translate(x, y);
+    g.rotate(-0.3);
+    const sg2 = g.createLinearGradient(-s, -s, s, s);
+    sg2.addColorStop(0, '#fff3e2');
+    sg2.addColorStop(1, '#e8a78a');
+    g.fillStyle = sg2;
+    g.beginPath();
+    g.moveTo(-s * 1.3, s * 0.2);
+    g.quadraticCurveTo(-s * 0.2, -s * 1.1, s * 0.9, -s * 0.3);
+    g.quadraticCurveTo(s * 1.2, s * 0.4, s * 0.2, s * 0.55);
+    g.quadraticCurveTo(-s * 0.6, s * 0.6, -s * 1.3, s * 0.2);
+    g.fill();
+    g.strokeStyle = 'rgba(190,110,90,0.6)';
+    g.lineWidth = s * 0.1;
+    g.beginPath();
+    for (let k = 0; k < 40; k++) {
+      const a2 = k * 0.32;
+      const r2 = s * 0.6 * (1 - k / 44);
+      const px = s * 0.25 + Math.cos(a2) * r2;
+      const py = -s * 0.05 + Math.sin(a2) * r2 * 0.75;
+      k ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.stroke();
+    g.restore();
+  };
+  const scallop = (x, dy, s, col) => {
+    const y = gy(x) + dy;
+    shadow(x, y, s);
+    g.save();
+    g.translate(x, y);
+    g.scale(1, 0.8);
+    const sg3 = g.createRadialGradient(0, s * 0.4, 0, 0, s * 0.4, s * 1.3);
+    sg3.addColorStop(0, col[0]);
+    sg3.addColorStop(1, col[1]);
+    g.fillStyle = sg3;
+    g.beginPath();
+    g.moveTo(0, s * 0.5);
+    g.arc(0, s * 0.5, s, -Math.PI * 0.95, -Math.PI * 0.05);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.6)';
+    g.lineWidth = s * 0.07;
+    for (let k = -3; k <= 3; k++) {
+      g.beginPath();
+      g.moveTo(0, s * 0.45);
+      g.lineTo(Math.sin(k * 0.38) * s * 0.92, s * 0.5 - Math.cos(k * 0.38) * s * 0.92);
+      g.stroke();
+    }
+    g.restore();
+  };
+  const dollar = (x, dy, s) => {
+    const y = gy(x) + dy;
+    g.save();
+    g.translate(x, y);
+    g.scale(1, 0.42);
+    ball(g, 0, 0, s, '#fffaf0', '#efe2c8', '#cdb994');
+    g.fillStyle = 'rgba(190,160,120,0.7)';
+    for (let k = 0; k < 5; k++) {
+      const a2 = -Math.PI / 2 + (k / 5) * TAU;
+      g.beginPath();
+      g.ellipse(Math.cos(a2) * s * 0.4, Math.sin(a2) * s * 0.4, s * 0.17, s * 0.07, a2, 0, TAU);
+      g.fill();
+    }
+    g.restore();
+  };
+  peb(W * 0.31, 36 * u, 10 * u);
+  peb(W * 0.325, 46 * u, 6 * u);
+  spiral(W * 0.415, 96 * u, 26 * u);
+  scallop(W * 0.575, 62 * u, 22 * u, ['#ffe2ec', '#f59ab8']);
+  peb(W * 0.6, 64 * u, 7 * u);
+  dollar(W * 0.69, 150 * u, 36 * u);
+  peb(W * 0.22, 175 * u, 18 * u);
+  scallop(W * 0.81, 126 * u, 20 * u, ['#fff2d0', '#f2bf6a']);
   return c;
 }
 
@@ -368,7 +474,16 @@ function paintFront(L) {
   const { W, H, u, dpr } = L;
   const { c, g } = makeLayer(W, H, dpr);
   g.filter = `blur(${(14 * u).toFixed(1)}px)`;
-  // seagrass blades bottom-left, a coral fan and grass bottom-right, all close to the lens
+  // bottom-left: a big kelp blade sweeping in from the corner, with a few grass blades
+  const kb = g.createLinearGradient(0, H, W * 0.16, H * 0.55);
+  kb.addColorStop(0, '#3f6e2e');
+  kb.addColorStop(1, '#9cc25a');
+  g.fillStyle = kb;
+  g.beginPath();
+  g.moveTo(-40 * u, H + 30 * u);
+  g.bezierCurveTo(W * 0.02, H * 0.78, W * 0.08, H * 0.6, W * 0.15, H * 0.52);
+  g.bezierCurveTo(W * 0.11, H * 0.66, W * 0.07, H * 0.82, W * 0.06, H + 30 * u);
+  g.fill();
   const blade = (x, h, lean, col) => {
     g.fillStyle = col;
     g.beginPath();
@@ -377,25 +492,26 @@ function paintFront(L) {
     g.quadraticCurveTo(x + lean * 0.3 + 10 * u, H - h * 0.5, x + 14 * u, H + 20 * u);
     g.fill();
   };
-  for (let i = 0; i < 8; i++) blade(W * 0.015 + i * 26 * u, (240 + (i % 3) * 90) * u, (i - 3) * 22 * u, i % 2 ? '#1f6a5a' : '#2a7d66');
-  const fan = g.createRadialGradient(W * 0.97, H * 1.02, 10 * u, W * 0.97, H * 1.02, 200 * u);
-  fan.addColorStop(0, '#ff9ec0');
-  fan.addColorStop(1, 'rgba(210,80,130,0.85)');
-  g.fillStyle = fan;
+  for (let i = 0; i < 5; i++) blade(W * 0.075 + i * 24 * u, (150 + (i % 3) * 60) * u, (i - 1) * 24 * u, i % 2 ? '#2c6f55' : '#3a8a62');
+  // bottom-right: the shoulder of a mossy boulder, very close
+  mossyBoulder(g, W * 1.0, H + 120 * u, W * 0.12, H * 0.25, u, 41, { sprouts: false });
+  // a shell and a pebble right at the lens
+  g.save();
+  g.translate(W * 0.36, H + 4 * u);
+  g.scale(1, 0.65);
+  ball(g, 0, 0, 44 * u, '#ffffff', '#cdd5d9', '#808f97');
+  g.restore();
+  g.save();
+  g.translate(W * 0.64, H - 4 * u);
+  g.scale(1.3, 0.8);
+  const fs = g.createRadialGradient(0, 10 * u, 0, 0, 10 * u, 40 * u);
+  fs.addColorStop(0, '#ffe8ef');
+  fs.addColorStop(1, '#f09ab4');
+  g.fillStyle = fs;
   g.beginPath();
-  g.moveTo(W * 0.98, H + 20 * u);
-  g.bezierCurveTo(W * 0.98 - 190 * u, H - 40 * u, W * 0.98 - 140 * u, H - 220 * u, W * 0.98, H - 210 * u);
-  g.bezierCurveTo(W * 0.98 + 150 * u, H - 210 * u, W * 0.98 + 160 * u, H - 40 * u, W * 0.98, H + 20 * u);
+  g.arc(0, 10 * u, 34 * u, Math.PI, TAU);
   g.fill();
-  for (let i = 0; i < 4; i++) blade(W * 0.86 + i * 22 * u, (160 + (i % 2) * 70) * u, (i - 1) * 20 * u, '#235f55');
-  // big pebbles right in front of the lens
-  for (const [fx, r0] of [[0.34, 46], [0.38, 30], [0.66, 38]]) {
-    g.save();
-    g.translate(W * fx, H - 14 * u);
-    g.scale(1, 0.7);
-    ball(g, 0, 0, r0 * u, '#ffffff', '#c8d2d8', '#7d8c95');
-    g.restore();
-  }
+  g.restore();
   g.filter = 'none';
   return c;
 }
@@ -530,6 +646,8 @@ export function createAquariumDesk() {
   const bokeh = [];
   const snow = [];
   const kelpLean = [];
+  const prints = [];
+  let wasMoving = false;
   let near = null;
   const bubbles = [];
   const ripples = [];
@@ -827,6 +945,27 @@ export function createAquariumDesk() {
       g.fillStyle = fg;
       g.fillRect(0, H * 0.5, W, H * 0.35);
       g.drawImage(cache.ground, 0, 0, W, H);
+      // soft prints where Drip lands each hop, fading as the sand settles
+      if (drip && drip.visible && wasMoving && !drip.moving) prints.push({ x: drip.x, y: drip.y, a: 1 });
+      wasMoving = !!(drip && drip.moving);
+      for (let i = prints.length - 1; i >= 0; i--) {
+        const pr = prints[i];
+        pr.a -= dt / 9;
+        if (pr.a <= 0) {
+          prints.splice(i, 1);
+          continue;
+        }
+        const rx = 48 * u;
+        g.fillStyle = `rgba(170,125,70,${0.22 * pr.a})`;
+        g.beginPath();
+        g.ellipse(pr.x, pr.y + 3 * u, rx, rx * 0.22, 0, 0, TAU);
+        g.fill();
+        g.strokeStyle = `rgba(255,250,235,${0.5 * pr.a})`;
+        g.lineWidth = 2.5 * u;
+        g.beginPath();
+        g.ellipse(pr.x, pr.y + 5 * u, rx * 1.05, rx * 0.26, 0, 0.1, Math.PI - 0.1);
+        g.stroke();
+      }
       // caustics dancing over the sand, strongest in the sun pool around Drip
       if (day > 0.05) {
         const gyc = L.groundAt;
