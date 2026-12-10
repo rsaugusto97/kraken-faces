@@ -679,97 +679,182 @@ function scallopPath(g, x, y, w, h, up) {
   g.closePath();
 }
 
-/** The lid and the inside of the bowl (behind Drip). `open` 0..1, `glowK` at night. */
+// A scallop shell's face: fanned ribs that catch the light one by one, growth lines,
+// a pearly sheen. Drawn inside whatever scallop outline is current (clip set by caller).
+function shellFace(g, x, y, w, h, s, u, cols) {
+  // base: lighter toward the hinge's far edge
+  const base = g.createRadialGradient(x, y, h * 0.1, x, y, Math.max(w * 0.55, h * 1.1));
+  base.addColorStop(0, cols[0]);
+  base.addColorStop(0.55, cols[1]);
+  base.addColorStop(1, cols[2]);
+  g.fillStyle = base;
+  g.fillRect(x - w, y - h * 1.3, w * 2, h * 2.6);
+  // ribs: alternating light and shadow wedges fanning from the hinge
+  const n = 13;
+  for (let i = 0; i < n; i++) {
+    const a0 = Math.PI * (1 - i / n);
+    const a1 = Math.PI * (1 - (i + 1) / n);
+    const lit = i % 2 === 0;
+    g.fillStyle = lit ? 'rgba(255,255,255,0.1)' : 'rgba(120,30,70,0.1)';
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a0) * w * 0.6, y + s * Math.sin(a0) * h * 1.2);
+    g.lineTo(x + Math.cos(a1) * w * 0.6, y + s * Math.sin(a1) * h * 1.2);
+    g.closePath();
+    g.fill();
+  }
+  // growth lines, following the outline
+  g.lineWidth = 1.6 * u;
+  for (let k = 1; k <= 4; k++) {
+    const f = 0.28 + k * 0.16;
+    g.strokeStyle = `rgba(150,50,90,${0.1 + k * 0.03})`;
+    g.beginPath();
+    g.ellipse(x, y, w * 0.5 * f, h * f, 0, s < 0 ? Math.PI : 0, s < 0 ? TAU : Math.PI);
+    g.stroke();
+  }
+  // a pearly sheen drifting over it: pink to lilac to aqua
+  const sh = g.createLinearGradient(x - w * 0.5, y + s * h, x + w * 0.5, y);
+  sh.addColorStop(0, 'rgba(255,255,255,0)');
+  sh.addColorStop(0.35, 'rgba(210,190,255,0.16)');
+  sh.addColorStop(0.5, 'rgba(190,245,255,0.2)');
+  sh.addColorStop(0.65, 'rgba(255,255,255,0)');
+  g.fillStyle = sh;
+  g.fillRect(x - w, y - h * 1.3, w * 2, h * 2.6);
+}
+
+/**
+ * The top shell and the inside of the bowl (behind Drip). `open` 0 (shut) .. 1 (wide).
+ * Shut, you see the domed outside of the top shell sitting on the bowl; as it opens the
+ * lid lifts on its hinge and the pearly inside, pillow and pearl come into view.
+ */
 export function clamBack(g, x, y, u, t, { open = 1, dark = 0 } = {}) {
   const w = 300 * u;
   const h = 150 * u;
   const hinge = y - 30 * u;
+  const gap = 40 * u * open; // how far the lid's lip has lifted off the bowl
   g.save();
-  // the lid, tilted back on its hinge
+  // its contact shadow on the sand
+  const cs = g.createRadialGradient(x, hinge + 66 * u, 0, x, hinge + 66 * u, w * 0.6);
+  cs.addColorStop(0, 'rgba(40,40,60,0.28)');
+  cs.addColorStop(1, 'rgba(40,40,60,0)');
   g.save();
-  g.translate(x, hinge);
-  g.rotate(-0.12 * (1 - open));
-  g.scale(1, 0.55 + 0.45 * open);
-  const lid = g.createLinearGradient(0, -h, 0, 0);
-  lid.addColorStop(0, '#ffd9e6');
-  lid.addColorStop(1, '#f39ab8');
-  g.fillStyle = lid;
-  scallopPath(g, 0, 0, w, h, true);
-  g.fill();
-  // ribs
-  g.strokeStyle = 'rgba(200,80,120,0.35)';
-  g.lineWidth = 3 * u;
-  for (let i = 1; i < 9; i++) {
-    const a = Math.PI * (1 - i / 9);
-    g.beginPath();
-    g.moveTo(0, -4 * u);
-    g.quadraticCurveTo(Math.cos(a) * w * 0.3, -Math.sin(a) * h * 0.6, Math.cos(a) * w * 0.48, -Math.sin(a) * h * 0.96);
-    g.stroke();
-  }
-  g.fillStyle = 'rgba(255,255,255,0.4)';
-  g.beginPath();
-  g.ellipse(-w * 0.18, -h * 0.62, w * 0.12, h * 0.1, -0.5, 0, TAU);
+  g.translate(x, hinge + 66 * u);
+  g.scale(1, 0.13);
+  g.translate(-x, -(hinge + 66 * u));
+  g.fillStyle = cs;
+  g.fillRect(x - w * 0.6, hinge + 66 * u - w * 0.6, w * 1.2, w * 1.2);
+  g.restore();
+  // the lid: a dome over the seam; lifting, it rises and tips back to show its height
+  const lidY = hinge - gap * 0.4;
+  const lidH = h * (0.48 + 0.52 * open);
+  g.save();
+  scallopPath(g, x, lidY, w, lidH, true);
+  g.save();
+  g.shadowColor = 'rgba(60,20,40,0.25)';
+  g.shadowBlur = 14 * u;
+  g.shadowOffsetY = 6 * u;
+  g.fillStyle = '#f6a9c4';
   g.fill();
   g.restore();
-  // the pearly inside of the bowl
-  const inner = g.createRadialGradient(x, y - 30 * u, 10 * u, x, y - 20 * u, w * 0.5);
-  inner.addColorStop(0, '#fff6fa');
-  inner.addColorStop(0.6, '#ffd6e6');
-  inner.addColorStop(1, '#f3a3c2');
-  g.fillStyle = inner;
+  g.clip();
+  shellFace(g, x, lidY, w, lidH, -1, u, ['#ffd3e2', '#ffbcd3', '#ea8aac']);
+  // a glint along its crown
+  g.fillStyle = 'rgba(255,255,255,0.45)';
   g.beginPath();
-  g.ellipse(x, hinge + 6 * u, w * 0.48, 34 * u, 0, 0, TAU);
+  g.ellipse(x - w * 0.18, lidY - lidH * 0.66, w * 0.11, lidH * 0.08, -0.45, 0, TAU);
   g.fill();
-  // a sponge pillow
-  g.fillStyle = '#ffe48a';
-  g.beginPath();
-  g.ellipse(x - w * 0.3, hinge - 2 * u, 40 * u, 20 * u, -0.15, 0, TAU);
-  g.fill();
-  g.fillStyle = 'rgba(214,160,40,0.55)';
-  for (const [dx, dy] of [[-12, -4], [6, 2], [16, -6], [-2, 8]]) {
+  g.restore();
+  // the little "ears" either side of the hinge
+  g.fillStyle = '#f19bbb';
+  for (const sd of [-1, 1]) {
     g.beginPath();
-    g.arc(x - w * 0.3 + dx * u, hinge - 2 * u + dy * u, 3 * u, 0, TAU);
+    g.moveTo(x + sd * w * 0.1, lidY);
+    g.quadraticCurveTo(x + sd * w * 0.2, lidY - 10 * u, x + sd * w * 0.22, lidY + 6 * u);
+    g.lineTo(x + sd * w * 0.08, lidY + 6 * u);
+    g.closePath();
     g.fill();
   }
-  // a pearl that glows at night
-  if (dark > 0.05) glow(g, x + w * 0.32, hinge, 60 * u, `rgba(255,220,240,${0.5 * dark})`);
-  g.fillStyle = '#fffaf6';
-  g.beginPath();
-  g.arc(x + w * 0.32, hinge - 4 * u, 11 * u, 0, TAU);
-  g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.9)';
-  g.beginPath();
-  g.arc(x + w * 0.32 - 3 * u, hinge - 8 * u, 3.5 * u, 0, TAU);
-  g.fill();
+  // the scalloped lip, catching the light
+  g.strokeStyle = 'rgba(255,235,244,0.75)';
+  g.lineWidth = 2.5 * u;
+  scallopPath(g, x, lidY, w, lidH, true);
+  g.stroke();
+  // inside: only as much as the gap shows
+  const show = smoothstep(0.08, 0.45, open);
+  if (show > 0.01) {
+    g.globalAlpha = show;
+    const iy = hinge + 6 * u;
+    const ih = Math.max(2 * u, 34 * u * Math.min(1, open * 1.4));
+    const inner = g.createRadialGradient(x, iy - ih * 0.5, 10 * u, x, iy, w * 0.5);
+    inner.addColorStop(0, '#fffafc');
+    inner.addColorStop(0.55, '#ffe0ec');
+    inner.addColorStop(1, '#f1a6c4');
+    g.fillStyle = inner;
+    g.beginPath();
+    g.ellipse(x, iy, w * 0.48, ih, 0, 0, TAU);
+    g.fill();
+    // mother-of-pearl shimmer moving across the lining
+    const mp = g.createLinearGradient(x - w * 0.5 + Math.sin(t * 0.4) * w * 0.2, 0, x + w * 0.5 + Math.sin(t * 0.4) * w * 0.2, 0);
+    mp.addColorStop(0, 'rgba(200,230,255,0)');
+    mp.addColorStop(0.4, 'rgba(200,230,255,0.35)');
+    mp.addColorStop(0.55, 'rgba(240,210,255,0.3)');
+    mp.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = mp;
+    g.beginPath();
+    g.ellipse(x, iy, w * 0.46, ih * 0.85, 0, 0, TAU);
+    g.fill();
+    // a sponge pillow
+    g.fillStyle = '#ffe48a';
+    g.beginPath();
+    g.ellipse(x - w * 0.3, hinge - 2 * u, 40 * u, 20 * u * Math.min(1, open * 1.5), -0.15, 0, TAU);
+    g.fill();
+    g.fillStyle = 'rgba(214,160,40,0.55)';
+    for (const [dx, dy] of [[-12, -4], [6, 2], [16, -6], [-2, 8]]) {
+      g.beginPath();
+      g.arc(x - w * 0.3 + dx * u, hinge - 2 * u + dy * u * Math.min(1, open * 1.5), 3 * u, 0, TAU);
+      g.fill();
+    }
+    // a pearl that glows at night
+    if (dark > 0.05) glow(g, x + w * 0.32, hinge, 60 * u, `rgba(255,220,240,${0.5 * dark})`);
+    const pg = g.createRadialGradient(x + w * 0.32 - 4 * u, hinge - 9 * u, 1 * u, x + w * 0.32, hinge - 4 * u, 12 * u);
+    pg.addColorStop(0, '#ffffff');
+    pg.addColorStop(0.6, '#fbeef3');
+    pg.addColorStop(1, '#d8c4d6');
+    g.fillStyle = pg;
+    g.beginPath();
+    g.arc(x + w * 0.32, hinge - 4 * u, 11 * u, 0, TAU);
+    g.fill();
+    g.globalAlpha = 1;
+  }
   g.restore();
 }
 
-/** The bowl's front rim (in front of Drip, so he's tucked in). */
+/** The bowl's front (in front of Drip, so he's tucked in). */
 export function clamFront(g, x, y, u) {
   const w = 300 * u;
   const h = 70 * u;
   const hinge = y - 30 * u;
   g.save();
-  const bowl = g.createLinearGradient(0, hinge, 0, hinge + h);
-  bowl.addColorStop(0, '#f7a9c6');
-  bowl.addColorStop(1, '#d9708f');
-  g.fillStyle = bowl;
   scallopPath(g, x, hinge, w, h, false);
+  g.save();
+  g.fillStyle = '#e98aae';
   g.fill();
-  g.strokeStyle = 'rgba(150,40,80,0.3)';
-  g.lineWidth = 3 * u;
-  for (let i = 1; i < 9; i++) {
-    const a = Math.PI * (1 - i / 9);
-    g.beginPath();
-    g.moveTo(x + Math.cos(a) * w * 0.2, hinge + 6 * u);
-    g.lineTo(x + Math.cos(a) * w * 0.47, hinge + Math.sin(a) * h * 0.92);
-    g.stroke();
-  }
+  g.restore();
+  g.save();
+  g.clip();
+  shellFace(g, x, hinge, w, h, 1, u, ['#ffd0e0', '#f39cbd', '#c95f86']);
+  // shade toward the sand
+  const sh = g.createLinearGradient(0, hinge, 0, hinge + h);
+  sh.addColorStop(0, 'rgba(120,30,70,0)');
+  sh.addColorStop(1, 'rgba(120,30,70,0.25)');
+  g.fillStyle = sh;
+  g.fillRect(x - w, hinge, w * 2, h * 1.2);
+  g.restore();
   // the rim catches the light
   g.strokeStyle = 'rgba(255,235,242,0.9)';
-  g.lineWidth = 5 * u;
+  g.lineWidth = 4 * u;
   g.beginPath();
-  g.ellipse(x, hinge + 2 * u, w * 0.49, 8 * u, 0, 0, Math.PI);
+  g.ellipse(x, hinge + 2 * u, w * 0.49, 7 * u, 0, 0, Math.PI);
   g.stroke();
   g.restore();
 }
@@ -793,7 +878,9 @@ export function createAquariumDesk(opts = {}) {
   const plank = [];
   const sparks = [];
   let coralR = 0;
-  let clamOpen = 1;
+  let clamOpen = 0.05;
+  let clamYawn = 6; // seconds until the clam next cracks open for a breath
+  const clamBubbles = [];
   let wasMoving = false;
   let near = null;
   const bubbles = [];
@@ -1286,10 +1373,37 @@ export function createAquariumDesk(opts = {}) {
         const b = L.spots.bed;
         const asleep = drip && drip.visible && drip.doing === 'nap' && Math.abs(drip.x - b.x) < 30 * u;
         const hiding = drip && drip.visible && drip.doing === 'hide' && Math.abs(drip.x - b.x) < 30 * u;
-        // hiding from a storm: the lid pulled low and shaking, lifting when he peeks out
-        const lid = asleep ? 0.55 + Math.sin(t * 0.9) * 0.05 : hiding ? 0.5 + (drip.peek || 0) * 0.22 + Math.sin(t * 29) * 0.012 : 1;
-        clamOpen += (lid - clamOpen) * Math.min(1, dt * (hiding ? 4 : 1.5));
+        // hiding from a storm: the lid pulled low and shaking, lifting when he peeks out.
+        // heading to bed: it opens wide for him. Otherwise it's shut, breathing, and every so
+        // often it cracks open to let out a stream of bubbles.
+        const bedtime = drip && drip.visible && drip.doing === 'nap' && !asleep;
+        const storm = sets.K.storm + sets.K.hail;
+        clamYawn -= dt;
+        if (clamYawn < -2.4) clamYawn = 10 + Math.random() * 12;
+        const yawn = clamYawn < 0 && storm < 0.5 ? Math.sin(Math.PI * Math.min(1, -clamYawn / 2.4)) : 0;
+        if (yawn > 0.6 && Math.random() < dt * 9) clamBubbles.push({ x: b.x + (Math.random() - 0.5) * 120 * u, y: b.y - 24 * u, r: (2 + Math.random() * 4) * u, v: (40 + Math.random() * 40) * u, ph: Math.random() * TAU });
+        const shut = 0.03 + Math.sin(t * 0.7) * 0.02 + yawn * 0.32;
+        const lid = asleep ? 0.55 + Math.sin(t * 0.9) * 0.05 : hiding ? 0.5 + (drip.peek || 0) * 0.22 + Math.sin(t * 29) * 0.012 : bedtime ? 1 : shut;
+        clamOpen += (lid - clamOpen) * Math.min(1, dt * (hiding ? 4 : bedtime ? 2 : 1.5));
         clamBack(g, b.x, b.y + 8 * u, u, t, { open: clamOpen, dark: o.dark });
+        for (let i = clamBubbles.length - 1; i >= 0; i--) {
+          const q = clamBubbles[i];
+          q.y -= q.v * dt;
+          q.x += Math.sin(t * 3 + q.ph) * 12 * u * dt;
+          if (q.y < L.surfaceY + 10 * u) {
+            clamBubbles.splice(i, 1);
+            continue;
+          }
+          g.strokeStyle = 'rgba(230,250,255,0.75)';
+          g.lineWidth = 1.4 * u;
+          g.beginPath();
+          g.arc(q.x, q.y, q.r, 0, TAU);
+          g.stroke();
+          g.fillStyle = 'rgba(255,255,255,0.8)';
+          g.beginPath();
+          g.arc(q.x - q.r * 0.35, q.y - q.r * 0.35, q.r * 0.3, 0, TAU);
+          g.fill();
+        }
       }
       // a pink anemone and a purple soft coral: they pull in when Drip bounds past, and glow at night
       const nearDrip = (x, r) => drip && drip.visible && Math.abs(drip.x - x) < r * u;
