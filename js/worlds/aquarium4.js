@@ -952,7 +952,7 @@ export function createAquariumDesk(opts = {}) {
       ];
       const mp = env.now && o.loc ? moonPosition(env.now, o.loc.lat, o.loc.lon) : null;
       const lit = env.now ? moonPhase(env.now).lit : 0.7;
-      L.light = { dawnK, eveK, sunX, sunCol, moon: o.dark, moonX: mp ? 0.15 + clamp((mp.az - 100) / 160) * 0.7 : 0.47, moonUp: mp ? smoothstep(-4, 8, mp.alt) : 1, moonLit: lit };
+      L.light = { dawnK, eveK, sunX, sunCol, moon: o.dark * sets.K.nightclear, moonX: mp ? 0.15 + clamp((mp.az - 100) / 160) * 0.7 : 0.47, moonUp: mp ? smoothstep(-4, 8, mp.alt) : 1, moonLit: lit };
       let top = mix(mix(C.top, C.stormTop, grey), C.nightTop, o.dark);
       top = mix(top, hex('#ffc6d6'), dawnK * 0.5);
       top = mix(top, hex('#ffc07a'), eveK * 0.55);
