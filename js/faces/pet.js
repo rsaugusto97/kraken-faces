@@ -18,6 +18,9 @@ import { pill } from '../ui.js';
 import { TIER_COLOR, isBedtime } from '../care.js';
 import { nextChange } from '../companion.js';
 import { createRoomCooler } from '../worlds/room.js';
+import { createAquariumDesk } from '../worlds/aquarium4.js';
+import { createWalker } from '../worlds/walker.js';
+import { speechBubble } from '../worlds/common.js';
 import { fmtMins } from '../util.js';
 import { miniDrip } from '../ui.js';
 import { createJelly } from '../motion.js';
@@ -1068,7 +1071,66 @@ export default function createPet() {
     g.restore();
   }
 
-  return {
+  // The cooler's reef: a close-up of the same water world as the desktop (his clam bed,
+  // the sand, the kelp). The world and his hops are drawn here; Drip himself is drawn
+  // bare into a sprite box that the walker places, squashes and shadows.
+  let reef = null;
+  let lastMood = null;
+  const REEF_TOP = 200;
+  function renderReef(g, env) {
+    const R = reef || (reef = {
+      world: createAquariumDesk({ compact: true }),
+      walker: createWalker(),
+      box: document.createElement('canvas'),
+      speech: { text: '', alpha: 0, headY: 0 },
+      placed: false,
+      note: 0,
+    });
+    const tf = g.getTransform();
+    const dpr = Math.max(1, Math.round(Math.hypot(tf.a, tf.b) * 4) / 4);
+    const L = R.world.layout(640, 640, dpr);
+    const gone = !!(env.away && env.away.gone);
+    const sleeping = lastMood === 'sleep';
+    const spot = sleeping ? 'bed' : 'middle';
+    if (!R.placed) {
+      if (!gone) R.walker.place(L, spot);
+      R.placed = true;
+    }
+    const travel = R.walker.step(env.dt, L, R.world, { want: gone ? 'gone' : 'here', spot });
+    const D = R.walker.D;
+    const inBed = sleeping && D.phase === 'here' && D.target === 'bed';
+    const wenv = { ...env, travel, drip: { ...R.walker.info(L), doing: inBed ? 'nap' : env.doing ? env.doing.kind : null } };
+    R.world.back(g, wenv, L);
+    for (const ev of L.events) self.act(ev);
+
+    const S = L.scale;
+    const px = Math.ceil(640 * S * dpr);
+    const py = Math.ceil((640 + REEF_TOP) * S * dpr);
+    if (R.box.width !== px || R.box.height !== py) {
+      R.box.width = px;
+      R.box.height = py;
+    }
+    const bg = R.box.getContext('2d');
+    bg.setTransform(1, 0, 0, 1, 0, 0);
+    bg.clearRect(0, 0, px, py);
+    bg.setTransform(S * dpr, 0, 0, S * dpr, 0, REEF_TOP * S * dpr);
+    let lookAt = null;
+    if (L.lookAt) {
+      const k = 260 * L.u;
+      lookAt = [clamp((L.lookAt.x - D.x) / k, -1, 1) * 11, clamp((L.lookAt.y - wenv.drip.headY) / k, -1, 1) * 7];
+    }
+    self.render(bg, { ...env, away: null, bare: true, hud: false, stay: true, noShadow: true, indoors: false, lookAt, speechOut: R.speech });
+    R.walker.draw(g, R.box, L, env.dt, { top: REEF_TOP, noShadow: inBed });
+    R.world.front(g, wenv, L);
+
+    // words and the little meters, full size on top of the water
+    if (R.walker.here) speechBubble(g, R.speech.text, D.x, D.y + (R.speech.headY - 574) * S, R.speech.alpha, 0.9, 640);
+    R.note += ((D.phase === 'off' ? 1 : 0) - R.note) * ease(env.dt, 3);
+    if (R.note > 0.01 && env.away && !env.away.silent) drawAwayNote(g, env.away, env.t, R.note);
+    if (env.hud !== false && R.note < 0.99) drawHud(g, env.care, env.t, (sleeping ? 0.55 : 1) * (1 - R.note));
+  }
+
+  const self = {
     /** Say something now (the desktop uses this when you click him, or to greet you). */
     say(line, secs = 5) {
       speak(line, secs);
@@ -1087,6 +1149,9 @@ export default function createPet() {
       if (!env.bare && env.settings.pet.world === 'room') {
         (room || (room = createRoomCooler())).render(g, env);
         env = { ...env, bare: true, indoors: true };
+      } else if (!env.bare && typeof document !== 'undefined') {
+        renderReef(g, env);
+        return;
       }
       const { sys, settings, dt, t, now } = env;
       const care = env.care;
@@ -1099,6 +1164,7 @@ export default function createPet() {
       }
       stay = !!env.stay;
       const { mood, ds } = chooseMood(env);
+      lastMood = mood;
       const u = settings.units;
       let w = weather.data;
       let wd = w ? describe(w.code) : null;
@@ -2081,4 +2147,5 @@ export default function createPet() {
       if (env.hud !== false && noteA < 0.99) drawHud(g, care, t, (mood === 'sleep' ? 0.55 : 1) * (1 - noteA));
     },
   };
+  return self;
 }
