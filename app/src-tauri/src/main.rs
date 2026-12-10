@@ -181,6 +181,9 @@ fn main() {
             let handle = app.handle().clone();
             let hub = Hub::new();
             app.manage(hub.clone());
+            if let Ok(dir) = handle.path().app_data_dir() {
+                let _ = hub::MEMORY_FILE.set(dir.join("memory.json"));
+            }
             tauri::async_runtime::spawn(hub::serve(hub.clone(), web_root(&handle)));
             sensors::spawn(hub.clone());
 

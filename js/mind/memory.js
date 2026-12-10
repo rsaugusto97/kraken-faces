@@ -364,6 +364,7 @@ export function createMemory({ load = () => null, save = () => {}, saveEvery = 6
     },
     /** Forget everything. */
     erase() {
+      if (typeof fetch === 'function' && typeof location !== 'undefined') fetch('/memory', { method: 'DELETE' }).catch(() => {});
       data = { v: 1, days: {}, labels: data.labels, forgotten: [], records: {}, help: {}, since: null };
       slotAcc = null;
       awayFrom = null;
@@ -371,6 +372,13 @@ export function createMemory({ load = () => null, save = () => {}, saveEvery = 6
       touch(true);
     },
     export: () => JSON.parse(JSON.stringify(data)),
+    /** Swap in a saved copy (from the app's file). */
+    replace(next) {
+      if (!next || next.v !== 1) return;
+      data = next;
+      slotAcc = null;
+      routineCache = null;
+    },
     flush,
     KIND_OF,
     LETTER,

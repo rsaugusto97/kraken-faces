@@ -12,6 +12,12 @@ export function createCoolerLink(hub, { getSettings, applySettings } = {}) {
   let worldAt = 0;
   let monClock = 1;
   let lastSay = 0;
+  let lvl = 0;
+  let lvlAt = 0;
+  hub.on('lvl', (m) => {
+    lvl = m.v || 0;
+    lvlAt = Date.now();
+  });
   hub.on('world', (m) => {
     if (!world && m.say) lastSay = m.say.id; // don't repeat something said before we joined
     world = m;
@@ -54,6 +60,12 @@ export function createCoolerLink(hub, { getSettings, applySettings } = {}) {
       if (env.care.party && !OUTFITS.some((o) => o.id === c.outfit)) env.care.party = null;
       env.companion = { ...env.companion, moment: w.moment || null };
       const { here } = presence(w, 'cooler');
+      // what you're doing, his ask and moments, from the brain's mind
+      if (here && w.doing) env.doing = { ...w.doing, bop: w.doing.music ? (Date.now() - lvlAt < 500 ? lvl : 0) : undefined };
+      if (here) {
+        env.ask = w.ask;
+        env.mindMoment = w.mmoment;
+      }
       if (!here) {
         const act = w.activity;
         env.away = {

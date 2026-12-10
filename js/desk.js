@@ -77,7 +77,8 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       drip.y = hatch.y;
       drip.hop = null;
     }
-    const spot = here && act ? L.spots[act.spot] || L.spots.middle : null;
+    // keeping you company (no cooler): front and centre, doing what you do
+    const spot = here && env.doing ? L.spots.middle : here && act ? L.spots[act.spot] || L.spots.middle : null;
     const arrived = spot && Math.abs(drip.x - spot.x) < 2 && Math.abs(drip.y - spot.y) < 2;
     if (here && spot && !arrived && !drip.hop) {
       const dx = spot.x - drip.x;
@@ -96,7 +97,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       jump = Math.sin(h.p * Math.PI) * 46 * L.u;
       if (h.p >= 1) drip.hop = null;
     }
-    const doing = here && arrived && act ? act.id : null;
+    const doing = here && arrived && act && !env.doing ? act.id : null;
 
     // ---- draw Drip (the same Drip as the cooler's, without his tank) ----
     const S = L.scale;
