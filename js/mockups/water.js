@@ -17,6 +17,7 @@ import { book, wateringCan } from '../worlds/common.js';
 import { clamp } from '../util.js';
 import { createFx } from '../worlds/fx.js';
 import { createJelly, createHopper } from '../motion.js';
+import { shadow } from '../worlds/walker.js';
 import { DOING as ACTS } from '../mind/react.js';
 const TOP = 200; // extra space above Drip in his sprite box
 const ACT = new URLSearchParams(location.search).get('act');
@@ -274,16 +275,7 @@ function frame(dt) {
     }
     D.rest = 1;
     dripVx *= 0.8;
-    // shadow on the sand: stays on the ground, shrinks and fades as he rises
-    const floorY = L.groundAt ? L.groundAt(D.x) + 10 * L.u : L.ground;
-    const lift = Math.max(0, floorY - D.y);
-    const k = clamp(1 - lift / (160 * L.u));
-    if (visible && D.doing !== 'read' && D.doing !== 'nap') {
-      g.fillStyle = `rgba(40,30,20,${0.3 * (0.35 + 0.65 * k)})`;
-      g.beginPath();
-      g.ellipse(D.x, floorY + 2 * L.u, 66 * L.u * sx * (0.55 + 0.45 * k), 11 * L.u * (0.55 + 0.45 * k), 0, 0, Math.PI * 2);
-      g.fill();
-    }
+    if (visible && D.doing !== 'read' && D.doing !== 'nap') shadow(g, D, L, sx);
     g.save();
     g.translate(D.x, D.y);
     if (D.phase === 'here' || D.phase === 'walk') g.transform(1, 0, jelly.lean, 1, 0, 0); // his tip trails behind

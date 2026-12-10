@@ -642,6 +642,124 @@ function drawPipe(g, L, flow, travel) {
   g.fill();
 }
 
+// ---- Drip's bed: a big scallop clam, lid up, a pearl-pink lining and a sponge pillow ----
+
+function scallopPath(g, x, y, w, h, up) {
+  // a fan of rounded ribs; `up` = the lid (opens upward), else the bowl (hangs down)
+  const n = 9;
+  const s = up ? -1 : 1;
+  g.beginPath();
+  g.moveTo(x - w * 0.16, y);
+  for (let i = 0; i <= n; i++) {
+    const a = Math.PI * (1 - i / n);
+    const r = 1 + 0.035 * (i % 2 ? 1 : -1);
+    const px = x + Math.cos(a) * w * 0.5 * r;
+    const py = y + s * Math.sin(a) * h * r;
+    if (i === 0) g.lineTo(px, py);
+    else {
+      const a0 = Math.PI * (1 - (i - 0.5) / n);
+      g.quadraticCurveTo(x + Math.cos(a0) * w * 0.54, y + s * Math.sin(a0) * h * 1.08, px, py);
+    }
+  }
+  g.lineTo(x + w * 0.16, y);
+  g.closePath();
+}
+
+/** The lid and the inside of the bowl (behind Drip). `open` 0..1, `glowK` at night. */
+export function clamBack(g, x, y, u, t, { open = 1, dark = 0 } = {}) {
+  const w = 300 * u;
+  const h = 150 * u;
+  const hinge = y - 30 * u;
+  g.save();
+  // the lid, tilted back on its hinge
+  g.save();
+  g.translate(x, hinge);
+  g.rotate(-0.12 * (1 - open));
+  g.scale(1, 0.55 + 0.45 * open);
+  const lid = g.createLinearGradient(0, -h, 0, 0);
+  lid.addColorStop(0, '#ffd9e6');
+  lid.addColorStop(1, '#f39ab8');
+  g.fillStyle = lid;
+  scallopPath(g, 0, 0, w, h, true);
+  g.fill();
+  // ribs
+  g.strokeStyle = 'rgba(200,80,120,0.35)';
+  g.lineWidth = 3 * u;
+  for (let i = 1; i < 9; i++) {
+    const a = Math.PI * (1 - i / 9);
+    g.beginPath();
+    g.moveTo(0, -4 * u);
+    g.quadraticCurveTo(Math.cos(a) * w * 0.3, -Math.sin(a) * h * 0.6, Math.cos(a) * w * 0.48, -Math.sin(a) * h * 0.96);
+    g.stroke();
+  }
+  g.fillStyle = 'rgba(255,255,255,0.4)';
+  g.beginPath();
+  g.ellipse(-w * 0.18, -h * 0.62, w * 0.12, h * 0.1, -0.5, 0, TAU);
+  g.fill();
+  g.restore();
+  // the pearly inside of the bowl
+  const inner = g.createRadialGradient(x, y - 30 * u, 10 * u, x, y - 20 * u, w * 0.5);
+  inner.addColorStop(0, '#fff6fa');
+  inner.addColorStop(0.6, '#ffd6e6');
+  inner.addColorStop(1, '#f3a3c2');
+  g.fillStyle = inner;
+  g.beginPath();
+  g.ellipse(x, hinge + 6 * u, w * 0.48, 34 * u, 0, 0, TAU);
+  g.fill();
+  // a sponge pillow
+  g.fillStyle = '#ffe48a';
+  g.beginPath();
+  g.ellipse(x - w * 0.3, hinge - 2 * u, 40 * u, 20 * u, -0.15, 0, TAU);
+  g.fill();
+  g.fillStyle = 'rgba(214,160,40,0.55)';
+  for (const [dx, dy] of [[-12, -4], [6, 2], [16, -6], [-2, 8]]) {
+    g.beginPath();
+    g.arc(x - w * 0.3 + dx * u, hinge - 2 * u + dy * u, 3 * u, 0, TAU);
+    g.fill();
+  }
+  // a pearl that glows at night
+  if (dark > 0.05) glow(g, x + w * 0.32, hinge, 60 * u, `rgba(255,220,240,${0.5 * dark})`);
+  g.fillStyle = '#fffaf6';
+  g.beginPath();
+  g.arc(x + w * 0.32, hinge - 4 * u, 11 * u, 0, TAU);
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.9)';
+  g.beginPath();
+  g.arc(x + w * 0.32 - 3 * u, hinge - 8 * u, 3.5 * u, 0, TAU);
+  g.fill();
+  g.restore();
+}
+
+/** The bowl's front rim (in front of Drip, so he's tucked in). */
+export function clamFront(g, x, y, u) {
+  const w = 300 * u;
+  const h = 70 * u;
+  const hinge = y - 30 * u;
+  g.save();
+  const bowl = g.createLinearGradient(0, hinge, 0, hinge + h);
+  bowl.addColorStop(0, '#f7a9c6');
+  bowl.addColorStop(1, '#d9708f');
+  g.fillStyle = bowl;
+  scallopPath(g, x, hinge, w, h, false);
+  g.fill();
+  g.strokeStyle = 'rgba(150,40,80,0.3)';
+  g.lineWidth = 3 * u;
+  for (let i = 1; i < 9; i++) {
+    const a = Math.PI * (1 - i / 9);
+    g.beginPath();
+    g.moveTo(x + Math.cos(a) * w * 0.2, hinge + 6 * u);
+    g.lineTo(x + Math.cos(a) * w * 0.47, hinge + Math.sin(a) * h * 0.92);
+    g.stroke();
+  }
+  // the rim catches the light
+  g.strokeStyle = 'rgba(255,235,242,0.9)';
+  g.lineWidth = 5 * u;
+  g.beginPath();
+  g.ellipse(x, hinge + 2 * u, w * 0.49, 8 * u, 0, 0, Math.PI);
+  g.stroke();
+  g.restore();
+}
+
 export function createAquariumDesk(opts = {}) {
   const life = createSeaLife({ demo: !!opts.demoLife });
   const view = createView();
@@ -659,6 +777,7 @@ export function createAquariumDesk(opts = {}) {
   const plank = [];
   const sparks = [];
   let coralR = 0;
+  let clamOpen = 1;
   let wasMoving = false;
   let near = null;
   const bubbles = [];
@@ -718,14 +837,18 @@ export function createAquariumDesk(opts = {}) {
     indoors: false,
     hasTube: true,
     layout(W, H, dpr = 1) {
-      const u = Math.min(H / 1080, W / 1700);
-      const groundAt = (x) => H * 0.82 - Math.sin(clamp(x / W) * Math.PI) * H * 0.06 + Math.sin(x / W * 9) * 6 * u;
-      const pipeX = W * 0.86;
+      // compact: the cooler's round screen, a close-up of the same reef around Drip
+      const compact = !!opts.compact;
+      const u = compact ? H / 860 : Math.min(H / 1080, W / 1700);
+      const groundAt = compact
+        ? (x) => H * 0.8 - Math.sin(clamp(x / W) * Math.PI) * H * 0.04 + Math.sin(x / W * 7) * 4 * u
+        : (x) => H * 0.82 - Math.sin(clamp(x / W) * Math.PI) * H * 0.06 + Math.sin(x / W * 9) * 6 * u;
+      const pipeX = compact ? W + 260 * u : W * 0.86;
       const elbowY = groundAt(pipeX) - 190 * u;
       const mouth = { x: pipeX - 200 * u, y: elbowY };
       const spot = (fx) => ({ x: W * fx, y: groundAt(W * fx) + 10 * u });
       return {
-        u, W, H, dpr, groundAt, pipeX, elbowY, mouth,
+        u, W, H, dpr, groundAt, pipeX, elbowY, mouth, compact,
         ground: groundAt(W * 0.5),
         floorY: H * 0.74,
         surfaceY: H * 0.02,
@@ -734,7 +857,9 @@ export function createAquariumDesk(opts = {}) {
         board: { x: W * 0.03, y: H * 0.06, w: 320 * u },
         spots: {
           hatch: { x: mouth.x - 230 * u, y: groundAt(mouth.x - 230 * u) + 10 * u },
-          middle: spot(0.48), garden: spot(0.62), rock: spot(0.27), bed: spot(0.36), board: spot(0.66), rug: spot(0.56),
+          ...(compact
+            ? { middle: spot(0.45), garden: spot(0.56), rock: spot(0.36), bed: spot(0.75), board: spot(0.55), rug: spot(0.5) }
+            : { middle: spot(0.49), garden: spot(0.62), rock: spot(0.25), bed: spot(0.345), board: spot(0.66), rug: spot(0.56) }),
         },
       };
     },
@@ -1079,6 +1204,13 @@ export function createAquariumDesk(opts = {}) {
       tuft(W * 0.525, 52 * u, 4, ['#8ee89a', '#2e8f58'], 6);
       tuft(W * 0.6, 66 * u, 4, ['#9ff0d0', '#2f8f78'], 7);
       tuft(W * 0.665, 46 * u, 3, ['#a6f0b0', '#3a9a64'], 8);
+      // his clam bed: the lid breathes a little while he sleeps in it
+      {
+        const b = L.spots.bed;
+        const asleep = drip && drip.visible && drip.doing === 'nap' && Math.abs(drip.x - b.x) < 30 * u;
+        clamOpen += ((asleep ? 0.55 + Math.sin(t * 0.9) * 0.05 : 1) - clamOpen) * Math.min(1, dt * 1.5);
+        clamBack(g, b.x, b.y + 8 * u, u, t, { open: clamOpen, dark: o.dark });
+      }
       // a pink anemone and a purple soft coral: they pull in when Drip bounds past, and glow at night
       const nearDrip = (x, r) => drip && drip.visible && Math.abs(drip.x - x) < r * u;
       anemR += (((nearDrip(W * 0.2, 230) && drip.moving) || Math.abs(curAt(W * 0.2)) > 0.35 ? 1 : 0) - anemR) * Math.min(1, dt * (anemR < 0.5 ? 6 : 0.8));
@@ -1131,7 +1263,7 @@ export function createAquariumDesk(opts = {}) {
           }
         }
       }
-      {
+      if (!L.compact) {
         const cx = W * 0.77;
         const cy = gy(cx) + 8 * u;
         const r2 = rng(77);
@@ -1175,7 +1307,7 @@ export function createAquariumDesk(opts = {}) {
       // the garden next to his spot: sprouts that grow and flower when he waters them
       garden = env.home ? env.home.garden : garden;
       const gx = L.spots.garden.x + 90 * u;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < (L.compact ? 0 : 3); k++) {
         const x = gx + (k - 1) * 34 * u;
         const h = (60 + k * 18) * u * (0.6 + garden * 0.8);
         g.strokeStyle = '#4fbf6e';
@@ -1300,6 +1432,7 @@ export function createAquariumDesk(opts = {}) {
     front(g, env, L) {
       const { t, dt } = env;
       const { W, H, u, o } = L;
+      clamFront(g, L.spots.bed.x, L.spots.bed.y + 8 * u, u);
       for (let i = splash.length - 1; i >= 0; i--) {
         const s = splash[i];
         s.x += s.vx * dt;

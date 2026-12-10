@@ -15,6 +15,62 @@ const HOP = 0.42;
 const easeIn = (p) => p * p;
 const easeInOut = (p) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
 
+/**
+ * His shadow on the sand: a soft pool of shade plus a darker contact shadow right under
+ * him. It stays on the ground when he hops (shrinking and softening as he rises), widens
+ * when he squashes, and leans away from the sun, longer when the sun is low. At night it's
+ * a faint blue moon shadow.
+ */
+export function shadow(g, D, L, sx = 1) {
+  const u = L.u;
+  const floorY = L.groundAt ? L.groundAt(D.x) + 10 * u : L.ground;
+  const lift = Math.max(0, floorY - D.y);
+  const k = clamp(1 - lift / (220 * u)); // 1 on the ground, 0 high up
+  const light = L.light || { sunX: 0.5, dawnK: 0, eveK: 0 };
+  const dark = L.o ? L.o.dark : 0;
+  const day = 1 - dark;
+  const low = clamp((light.dawnK || 0) + (light.eveK || 0)); // low sun: long shadows
+  const away = clamp((D.x / L.W - (light.sunX ?? 0.5)) * 2, -1, 1) * day;
+  const dx = away * (14 + 40 * low) * u;
+  const len = 1 + low * 0.5 * Math.abs(away) * day;
+  const col = dark > 0.5 ? '40,55,110' : '95,70,45';
+  g.save();
+  g.globalCompositeOperation = 'multiply';
+  // the soft pool
+  const w = (112 + lift * 0.25 / u) * u * sx * len;
+  g.save();
+  g.translate(D.x + dx * (0.6 + 0.4 * k), floorY + 7 * u);
+  g.scale(w, w * 0.17 / len);
+  const pool = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  const a = (0.5 * (0.35 + 0.65 * day) + 0.12 * dark) * (0.3 + 0.7 * k);
+  pool.addColorStop(0, `rgba(${col},${a})`);
+  pool.addColorStop(0.55, `rgba(${col},${a * 0.6})`);
+  pool.addColorStop(1, `rgba(${col},0)`);
+  g.fillStyle = pool;
+  g.beginPath();
+  g.arc(0, 0, 1, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+  // the contact shadow: tight and dark where he touches the sand, gone as soon as he lifts
+  const c = k * k * k;
+  if (c > 0.02) {
+    g.save();
+    g.translate(D.x + dx * 0.15, floorY + 5 * u);
+    const cw = 84 * u * sx;
+    g.scale(cw, cw * 0.14);
+    const core = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    core.addColorStop(0, `rgba(${col},${0.75 * c * (0.5 + 0.5 * day)})`);
+    core.addColorStop(0.6, `rgba(${col},${0.4 * c * (0.5 + 0.5 * day)})`);
+    core.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = core;
+    g.beginPath();
+    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  g.restore();
+}
+
 export function createWalker() {
   const jelly = createJelly();
   let hopper = null;
@@ -178,16 +234,7 @@ export function createWalker() {
         sy = jelly.sy;
         lean = jelly.lean;
       }
-      // shadow on the ground: stays put, shrinks and fades as he rises
-      const floorY = L.groundAt ? L.groundAt(D.x) + 10 * L.u : L.ground;
-      const lift = Math.max(0, floorY - D.y);
-      const k = clamp(1 - lift / (160 * L.u));
-      if (!noShadow && walker.here) {
-        g.fillStyle = `rgba(40,30,20,${0.3 * (0.35 + 0.65 * k)})`;
-        g.beginPath();
-        g.ellipse(D.x, floorY + 2 * L.u, 66 * L.u * sx * (0.55 + 0.45 * k), 11 * L.u * (0.55 + 0.45 * k), 0, 0, Math.PI * 2);
-        g.fill();
-      }
+      if (!noShadow && walker.here) shadow(g, D, L, sx);
       g.save();
       g.translate(D.x, D.y);
       g.transform(1, 0, lean, 1, 0, 0); // his tip trails behind
