@@ -131,6 +131,19 @@ fn open_memory(app: &AppHandle) {
     let _ = builder(app, "memory", "memory.html").title("What Drip remembers").inner_size(1180.0, 900.0).center().build();
 }
 
+/// Point NZXT CAM's Web Integration at the page this app serves, through CAM's own link
+/// (the same thing as typing the URL into CAM, without the typing). CAM opens and asks.
+fn link_cooler() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::core::{w, HSTRING};
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let url = format!("nzxt-cam://action/load-web-integration?url=http%3A%2F%2Flocalhost%3A{}%2F", hub::PORT);
+        let _ = ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);
+    }
+}
+
 fn open_test(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("test") {
         let _ = w.show();
@@ -224,10 +237,11 @@ fn main() {
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let memory = MenuItem::with_id(app, "memory", "What Drip remembers…", true, None::<&str>)?;
             let test = MenuItem::with_id(app, "test", "Test Drip…", true, None::<&str>)?;
+            let link = MenuItem::with_id(app, "link", "Link the cooler screen (opens NZXT CAM)…", true, None::<&str>)?;
             let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, handle.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Drip", true, None::<&str>)?;
             let sep = || PredefinedMenuItem::separator(app);
-            let menu = Menu::with_items(app, &[&status, &sep()?, &water, &peek, &call, &home, &sep()?, &wallpaper, &memory, &settings, &test, &autostart, &sep()?, &quit])?;
+            let menu = Menu::with_items(app, &[&status, &sep()?, &water, &peek, &call, &home, &sep()?, &wallpaper, &link, &memory, &settings, &test, &autostart, &sep()?, &quit])?;
             let tray = TrayIconBuilder::with_id("drip")
                 .icon(app.default_window_icon().cloned().expect("app icon"))
                 .tooltip("Drip")
@@ -241,6 +255,7 @@ fn main() {
                     "settings" => open_settings(app),
                     "memory" => open_memory(app),
                     "test" => open_test(app),
+                    "link" => link_cooler(),
                     "wallpaper" => {
                         let on = !wallpaper_mode(app);
                         set_wallpaper_mode(app, on);
