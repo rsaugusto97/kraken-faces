@@ -53,6 +53,11 @@ impl Hub {
         let _ = self.tx.send((0, msg));
     }
 
+    /// Send without remembering it for latecomers (the mouse, many times a second).
+    pub fn publish_quiet(&self, msg: String) {
+        let _ = self.tx.send((0, msg));
+    }
+
     /// Everything that goes through the hub, for the app's own use (the tray's status).
     pub fn subscribe(&self) -> broadcast::Receiver<(u64, String)> {
         self.tx.subscribe()

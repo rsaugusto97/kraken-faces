@@ -11,8 +11,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetWindowLongPtrW, SendMessageTimeoutW, SetParent,
-    SetWindowLongPtrW, SetWindowPos, GWL_STYLE, SMTO_NORMAL, SWP_NOACTIVATE, SWP_SHOWWINDOW, WS_CAPTION,
-    WS_CHILD, WS_POPUP, WS_THICKFRAME,
+    SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_VISIBLE,
 };
 
 unsafe extern "system" fn find_worker(top: HWND, out: LPARAM) -> windows::core::BOOL {
@@ -43,16 +43,18 @@ pub fn attach(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> bool {
             (progman, icons)
         };
 
-        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        let style = (style & !((WS_POPUP.0 | WS_CAPTION.0 | WS_THICKFRAME.0) as isize)) | WS_CHILD.0 as isize;
-        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        // A plain child window: no caption, border or (invisible) resize frame, which
+        // otherwise eats a few pixels at the screen's edges.
+        let _ = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_CHILD.0 | WS_VISIBLE.0 | WS_CLIPCHILDREN.0 | WS_CLIPSIBLINGS.0) as isize);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, WS_EX_NOACTIVATE.0 as isize);
         if SetParent(hwnd, Some(parent)).is_err() {
             return false;
         }
         // Screen coordinates -> the parent's.
         let mut pt = [POINT { x, y }];
         MapWindowPoints(None, Some(parent), &mut pt);
-        let _ = SetWindowPos(hwnd, insert_after, pt[0].x, pt[0].y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(hwnd, insert_after, pt[0].x, pt[0].y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
         true
     }
 }

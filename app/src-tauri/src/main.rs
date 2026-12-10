@@ -11,6 +11,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hub;
+#[cfg(windows)]
+mod pointer;
 mod sensors;
 #[cfg(windows)]
 mod wallpaper;
@@ -92,6 +94,7 @@ fn open_desk(app: &AppHandle) -> tauri::Result<()> {
     let win = builder(app, "desk", "desk.html")
         .title("Drip")
         .decorations(!as_wallpaper)
+        .shadow(!as_wallpaper)
         .skip_taskbar(as_wallpaper)
         .resizable(!as_wallpaper)
         .focused(false)
@@ -107,8 +110,11 @@ fn open_desk(app: &AppHandle) -> tauri::Result<()> {
             if !ok {
                 eprintln!("drip: couldn't get behind the desktop icons; showing a window instead");
             }
+            pointer::set_wallpaper(ok, pos.x, pos.y);
         }
     } else {
+        #[cfg(windows)]
+        pointer::set_wallpaper(false, 0, 0);
         win.set_size(PhysicalSize::new(size.width * 2 / 3, size.height * 2 / 3))?;
         win.center()?;
     }
@@ -170,7 +176,8 @@ fn status_text(world: &serde_json::Value) -> String {
             None => "Drip is on your desktop".to_string(),
         }
     };
-    format!("{place} · water {glasses}/{goal}")
+    let cooler = if world.get("cooler").and_then(|v| v.as_bool()).unwrap_or(false) { "cooler linked" } else { "cooler not linked" };
+    format!("{place} · water {glasses}/{goal} · {cooler}")
 }
 
 fn main() {
@@ -195,6 +202,8 @@ fn main() {
             }
             tauri::async_runtime::spawn(hub::serve(hub.clone(), web_root(&handle)));
             sensors::spawn(hub.clone());
+            #[cfg(windows)]
+            pointer::spawn(hub.clone());
 
             // ---- tray ----
             let status = MenuItem::with_id(app, "status", "Drip is waking up…", false, None::<&str>)?;
@@ -240,7 +249,15 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let mut last = String::new();
                 while let Ok((_, msg)) = rx.recv().await {
-                    if hub::msg_type(&msg).as_deref() != Some("world") {
+                    let t = hub::msg_type(&msg);
+                    #[cfg(windows)]
+                    if t.as_deref() == Some("grab") {
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg) {
+                            pointer::set_grabs(&v);
+                        }
+                        continue;
+                    }
+                    if t.as_deref() != Some("world") {
                         continue;
                     }
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg) {

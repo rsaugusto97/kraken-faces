@@ -4,7 +4,7 @@
 import { loadSettings, normalize, onSettingsChanged, storeSettings } from './settings.js';
 import { connectHub } from './hub.js';
 import { startDesk } from './desk.js';
-import { useFakeWeather } from './weather.js';
+import { guessPlace, useFakeWeather } from './weather.js';
 import { WX_PRESETS } from './reefstate.js';
 
 // Preview helpers: ?at=14:30 (pretend it's that time), ?sky=rain (pretend weather).
@@ -39,3 +39,16 @@ const applySettings = (s) => {
 const canvas = document.getElementById('desk');
 const size = () => ({ W: window.innerWidth || 1280, H: window.innerHeight || 720, dpr: Math.min(2, window.devicePixelRatio || 1) });
 fontReady.then(() => (window.__desk = startDesk(canvas, { hub: connectHub(), getSettings: () => settings, applySettings, size, timeOffset: () => offset, forcePeek: q.get('peek') === '1', still: q.get('still') === '1', clean: q.get('clean') === '1' })));
+
+// No city yet: find it from the time zone, and share it with the cooler and settings.
+if (!wx && !q.get('sky') && settings.weather.lat == null) {
+  guessPlace()
+    .then((p) => {
+      if (!p || settings.weather.lat != null) return;
+      const n = normalize({ ...settings, weather: { ...settings.weather, lat: p.lat, lon: p.lon, place: p.label }, updated: Date.now() });
+      settings = n;
+      storeSettings(n);
+      if (window.__desk && window.__desk.brain && window.__desk.brain.shareSettings) window.__desk.brain.shareSettings();
+    })
+    .catch(() => {});
+}

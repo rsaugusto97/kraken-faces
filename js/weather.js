@@ -256,3 +256,15 @@ export async function searchPlaces(name) {
     label: [p.name, p.admin1, p.country].filter(Boolean).join(', '),
   }));
 }
+
+/**
+ * No city picked yet: guess it from the PC's time zone (America/Edmonton -> Edmonton),
+ * so the weather works from the first minute. Only the city's name is looked up.
+ */
+export async function guessPlace() {
+  const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/');
+  const city = (tz[tz.length - 1] || '').replace(/_/g, ' ');
+  if (!city || tz.length < 2 || /^(UTC|GMT|Etc)/.test(tz[0])) return null;
+  const found = await searchPlaces(city);
+  return found[0] || null;
+}

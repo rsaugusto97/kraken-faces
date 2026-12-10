@@ -63,6 +63,13 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
   let lastHit = null;
   // the weather peek: pops out when there's news, or when you ask (tray, click the board)
   const peek = { open: 0, pinned: false, until: 0, news: 0, req: 0, board: null, rect: null };
+  // the mouse in his world (from the app's hook when he's the wallpaper, or the page's own events)
+  const mouse = { x: -1, y: -1, in: false, down: false, sx: 0, sy: 0, downT: 0, onDrip: false, grabbed: false, movedAt: -99, stillT: 0, awayT: 99 };
+  // little outings on his own: off to another bit of sand for a look around, then back
+  const wander = { at: 8 + Math.random() * 10, until: 0, spot: null };
+  const look = { x: 0, y: 0, until: 0 };
+  let grabSent = 0;
+  let grabKey = '';
 
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -102,6 +109,45 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     // keeping you company (no cooler): front and centre, doing what you do
     let spotKey = env.doing || hero ? 'middle' : act ? act.spot : 'middle';
     if (!L.spots[spotKey]) spotKey = 'middle';
+    // now and then he gets up for a wander (not in big weather, at bedtime or asleep)
+    const canWander = !hero && !bedtime && !(act && act.id === 'nap') && walker.D.phase === 'here';
+    if (wander.spot && t > wander.until) {
+      wander.spot = null;
+      wander.at = t + (env.doing ? 40 : 18) + Math.random() * 30;
+    } else if (!wander.spot && canWander && t > wander.at) {
+      const PLAY = ['chest', 'vent', 'castle', 'wreck'];
+      const far = (k) => Math.abs(L.spots[k].x - walker.D.x) > 150 * L.u;
+      const opts = Object.keys(L.spots).filter((k) => /^w\d$/.test(k) && far(k));
+      // the places to play come up more often than just a look around
+      for (const k of PLAY) if (L.spots[k] && far(k) && k !== wander.last) opts.push(k, k, k);
+      if (opts.length) {
+        wander.spot = opts[Math.floor(Math.random() * opts.length)];
+        wander.last = wander.spot;
+        wander.played = false;
+        wander.until = t + 7 + Math.random() * 8;
+        if (env.doing && Math.random() < 0.5) pet.say(['Stretch break!', 'Back in a sec', 'Just looking around'][Math.floor(Math.random() * 3)], 2.5);
+      } else wander.at = t + 10;
+    }
+    if (wander.spot && !hero && !bedtime) spotKey = wander.spot;
+    // there: play
+    if (walker.busy) wander.until = Math.max(wander.until, t + 2.5);
+    if (wander.spot && !wander.played && walker.D.phase === 'here' && walker.D.target === wander.spot) {
+      wander.played = true;
+      const pg = world.play;
+      const what = wander.spot;
+      if (pg && what === 'vent') {
+        if (walker.ride()) pet.say(['Wheee!', 'Bubble ride!', 'Up I go!'][Math.floor(Math.random() * 3)], 2.4);
+      } else if (pg && what === 'wreck') {
+        const door = pg.wreckDoor(L);
+        if (door) walker.visit(door, 5 + Math.random() * 5);
+        pg.play('wreck', L);
+      } else if (pg && (what === 'chest' || what === 'castle')) {
+        const line = pg.play(what, L);
+        pet.act(what === 'castle' ? 'dance' : 'look');
+        if (line) setTimeout(() => pet.say(line, 3), 900);
+        wander.until = t + 6;
+      }
+    }
     // lightning: he takes cover in his clam until the storm quiets down
     const D0 = walker.D;
     const cover = shelter.step(dt, { want: !!world.wantHide && walker.here, atBed: D0.phase === 'here' && D0.target === 'bed' });
@@ -109,7 +155,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     if (cover.act) pet.act(cover.act);
     env.travel = walker.step(dt, L, world, { want: brain.where === 'desk' ? 'here' : 'gone', spot: spotKey });
     const D = walker.D;
-    const doing = cover.inside ? 'hide' : D.phase === 'here' && act && !env.doing ? act.id : null;
+    const doing = cover.inside ? 'hide' : D.phase === 'here' && act && !env.doing && !wander.spot ? act.id : null;
     env.drip = { ...walker.info(L), doing, peek: cover.hide.peek };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     world.back(g, env, L);
@@ -132,6 +178,11 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     bg.setTransform(S * dpr, 0, 0, S * dpr, 0, TOP * S * dpr);
     // he glances at whatever's swimming by
     let lookAt = null;
+    // the mouse: when it moves near him he watches it; something you just touched, too
+    mouse.stillT = mouse.in ? t - mouse.movedAt : 99;
+    if (mouse.in && mouse.stillT < 4 && Math.hypot(mouse.x - D.x, mouse.y - D.y) < 900 * L.u) L.lookAt = { x: mouse.x, y: mouse.y };
+    if (t < look.until) L.lookAt = { x: look.x, y: look.y };
+    if (walker.held) L.lookAt = { x: D.x, y: D.y + 400 * L.u };
     if (L.lookAt) {
       const k = 260 * L.u;
       lookAt = [clamp((L.lookAt.x - D.x) / k, -1, 1) * 11, clamp((L.lookAt.y - env.drip.headY) / k, -1, 1) * 7];
@@ -149,7 +200,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       hide: cover.hide,
       chill: world.chill || 0,
       reef: world.reef ? { ...world.reef, tink: world.sets ? world.sets.tink : 0 } : null,
-      doing: cover.inside ? null : env.doing,
+      doing: cover.inside || wander.spot || !walker.D.phase.match(/here|walk/) ? null : env.doing,
       speechOut: speech,
       companion: env.companion,
     };
@@ -221,6 +272,29 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     }
     if (doing === 'read' && !world.drawsBook) book(g, D.x, D.y - 70 * L.u, 0.9 * L.u, t);
     lastHit = walker.here ? { x: D.x, y: D.y - 110 * L.u, r: 120 * L.u } : null;
+    if (D.landed && drip.thrown) {
+      drip.thrown = false;
+      if (D.impact > 0.75) pet.act('flinch');
+      else pet.say(['Wheee! Again!', 'That was fun!', 'Woo!', 'Hehe, dizzy…'][Math.floor(Math.random() * 4)], 2.5);
+    }
+    world.cursor = mouse.in ? { x: mouse.x, y: mouse.y, still: mouse.stillT } : null;
+    // tell the app where his touchable things are, so a press on them is his, not Explorer's
+    if (hub && t - grabSent > 0.2) {
+      const k = window.devicePixelRatio || 1;
+      const S = L.scale;
+      const r = [];
+      if (walker.here) r.push([D.x - 150 * S, D.y - 340 * S, 300 * S, 360 * S]);
+      if (L.spots.bed && world.id === 'aquarium') r.push([L.spots.bed.x - 130 * L.u, L.spots.bed.y - 110 * L.u, 260 * L.u, 150 * L.u]);
+      if (peek.board) r.push([peek.board.x, peek.board.y, peek.board.w, peek.board.h]);
+      if (peek.open > 0.5 && peek.rect) r.push([peek.rect.x, peek.rect.y, peek.rect.w, peek.rect.h]);
+      const rr = r.map((q) => q.map((v) => Math.round(v * k)));
+      const key = rr.map((q) => q.map((v) => v >> 3).join(',')).join(';');
+      if (key !== grabKey || t - grabSent > 2) {
+        grabKey = key;
+        hub.send({ t: 'grab', r: rr });
+      }
+      grabSent = t;
+    }
 
     world.front(g, env, L);
     // smoke tints the whole reef amber; Drip, close to us, keeps his own colour
@@ -303,27 +377,103 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     return d.getHours() * 60 + d.getMinutes();
   }
 
-  // Clicks reach the wallpaper only where Windows passes them on; the tray and the
-  // hotkey always work. Clicking Drip logs a glass of water when one's due.
-  canvas.addEventListener('click', (e) => {
-    const r = canvas.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
-    const inside = (b) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
-    // the board opens the weather peek; a click on the peek (or anywhere else) closes it
-    if (inside(peek.board)) {
-      peek.pinned = !(peek.pinned || peek.open > 0.5);
-      if (!peek.pinned) peek.until = 0;
+  // ---- touch: you can reach into his world ----
+  // Behind the desktop icons the page never gets the mouse, so the app watches it and
+  // sends it over the hub (in physical pixels); in a window or a browser the page's own
+  // pointer events do the same job.
+  const inside = (b, x, y) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+  function tap(x, y) {
+    // the board: its water row logs a glass, the rest opens the weather peek
+    if (inside(peek.board, x, y)) {
+      if (y < peek.board.y + peek.board.h * 0.36) brain.command('water');
+      else {
+        peek.pinned = !(peek.pinned || peek.open > 0.5);
+        if (!peek.pinned) peek.until = 0;
+      }
       return;
     }
-    if (peek.open > 0.5 && !inside(peek.rect)) {
-      peek.pinned = false;
-      peek.until = 0;
+    if (peek.open > 0.5) {
+      if (!inside(peek.rect, x, y)) {
+        peek.pinned = false;
+        peek.until = 0;
+      }
+      return;
     }
-    if (!lastHit) return;
-    if (Math.hypot(x - lastHit.x, y - lastHit.y) > lastHit.r) return;
-    brain.command(brain.lastCare && brain.lastCare.water ? 'water' : 'poke');
+    if (!L) return;
+    if (walker.hits(x, y, L)) {
+      // a poke: water if it's due, else a giggle
+      if (brain.lastCare && brain.lastCare.water) brain.command('water');
+      else {
+        pet.act(Math.random() < 0.5 ? 'wink' : 'surprise');
+        brain.command('poke');
+      }
+      walker.kick(1.4);
+      return;
+    }
+    const w = worldOf(getSettings().pet.world);
+    const what = w.touch ? w.touch(x, y, L) : null;
+    if (what) {
+      // he looks over at what you touched
+      Object.assign(look, { x, y, until: t + 1.6 });
+      if (what === 'clam' && Math.random() < 0.4) pet.say(['My bed!', 'Comfy in there', 'Hey, that’s my clam!'][Math.floor(Math.random() * 3)], 2.2);
+      if (what === 'fish' && Math.random() < 0.3) pet.act('surprise');
+    }
+  }
+  function pointer(kind, x, y) {
+    if (kind === 'leave') {
+      mouse.in = false;
+      if (walker.held) {
+        walker.release();
+        drip.thrown = true;
+      }
+      mouse.down = false;
+      return;
+    }
+    if (!mouse.in && L && Math.hypot(x - walker.D.x, y - walker.D.y) < 600 * L.u && walker.here && mouse.awayT > 20) pet.act('wave');
+    mouse.in = true;
+    if (Math.hypot(x - mouse.x, y - mouse.y) > 2) mouse.movedAt = t;
+    mouse.x = x;
+    mouse.y = y;
+    if (kind === 'down') {
+      Object.assign(mouse, { down: true, sx: x, sy: y, downT: t, onDrip: !!L && walker.hits(x, y, L), grabbed: false });
+    } else if (kind === 'move') {
+      if (mouse.down && mouse.onDrip && !mouse.grabbed && Math.hypot(x - mouse.sx, y - mouse.sy) > 8) {
+        mouse.grabbed = walker.grab(mouse.sx, mouse.sy);
+        if (mouse.grabbed) {
+          pet.act('surprise');
+          pet.say(['Whoa!', 'Wheee!', 'Hey! Put me down!', 'Up we go!'][Math.floor(Math.random() * 4)], 2);
+        }
+      }
+      if (walker.held) walker.drag(x, y);
+    } else if (kind === 'up') {
+      if (walker.held) {
+        walker.release();
+        drip.thrown = true;
+      } else if (mouse.down && Math.hypot(x - mouse.sx, y - mouse.sy) < 10) tap(x, y);
+      mouse.down = false;
+      mouse.grabbed = false;
+    }
+  }
+  if (hub) {
+    hub.on('mouse', (m) => {
+      const k = window.devicePixelRatio || 1;
+      pointer(m.k, m.x / k, m.y / k);
+    });
+  }
+  const local = (kind) => (e) => {
+    const r = canvas.getBoundingClientRect();
+    pointer(kind, e.clientX - r.left, e.clientY - r.top);
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture?.(e.pointerId);
+    local('down')(e);
   });
+  canvas.addEventListener('pointermove', local('move'));
+  canvas.addEventListener('pointerup', local('up'));
+  canvas.addEventListener('pointerleave', () => pointer('leave', 0, 0));
+  setInterval(() => {
+    mouse.awayT = mouse.in ? 0 : mouse.awayT + 1;
+  }, 1000);
 
   let lastFrame = 0;
   const fps = () => clamp(Number(getSettings().pet.deskFps) || 30, 10, 60);
@@ -356,5 +506,5 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       frame(fakeNow);
     }
   };
-  return { brain, advance, pet, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
+  return { brain, advance, pet, pointer, wander, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
 }

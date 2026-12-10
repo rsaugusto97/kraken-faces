@@ -168,6 +168,10 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
     get mon() {
       return Date.now() - monAt < COOLER_TIMEOUT ? mon : null;
     },
+    /** Send the current settings to the cooler and the settings page. */
+    shareSettings() {
+      hub.send({ t: 'settings', settings: getSettings() });
+    },
     get coolerOn() {
       return Date.now() - monAt < COOLER_TIMEOUT;
     },
@@ -316,6 +320,7 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
         hub.send({
           t: 'world',
           where,
+          cooler: brain.coolerOn,
           trip,
           activity: activity && where === 'desk' ? { id: activity.id, text: activity.text } : null,
           away,

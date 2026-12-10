@@ -16,6 +16,7 @@ import { drawFish, glow, surface } from './aquarium2.js';
 import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
 import { giantKelp } from './kelp.js';
 import { createSeaLife } from './sealife.js';
+import { createPlayground } from './playground.js';
 import { createCurrent, spring } from '../motion.js';
 import { createReefWeather } from './reefweather.js';
 
@@ -862,6 +863,7 @@ export function clamFront(g, x, y, u) {
 
 export function createAquariumDesk(opts = {}) {
   const life = createSeaLife({ demo: !!opts.demoLife });
+  const play = opts.compact ? null : createPlayground();
   const view = createView();
   let cache = null;
   const bokeh = [];
@@ -1034,22 +1036,30 @@ export function createAquariumDesk(opts = {}) {
       const elbowY = groundAt(pipeX) - 190 * u;
       const mouth = { x: pipeX - 200 * u, y: elbowY };
       const spot = (fx) => ({ x: W * fx, y: groundAt(W * fx) + 10 * u });
-      return {
+      const out = {
         u, W, H, dpr, groundAt, pipeX, elbowY, mouth, compact,
         ground: groundAt(W * 0.5),
         floorY: H * 0.74,
         surfaceY: H * 0.02,
         poolX: mouth.x,
-        scale: (compact ? 1.0 : 1.22) * u,
+        scale: (compact ? 1.0 : 0.78) * u,
         board: { x: W * 0.03, y: H * 0.06, w: 320 * u },
         spots: {
           hatch: { x: mouth.x - 230 * u, y: groundAt(mouth.x - 230 * u) + 10 * u },
           ...(compact
             ? { middle: spot(0.45), garden: spot(0.56), rock: spot(0.36), bed: spot(0.75), board: spot(0.55), rug: spot(0.5) }
-            : { middle: spot(0.49), garden: spot(0.62), rock: spot(0.25), bed: spot(0.345), board: spot(0.66), rug: spot(0.56) }),
+            : {
+                middle: spot(0.49), garden: spot(0.62), rock: spot(0.25), bed: spot(0.345), board: spot(0.66), rug: spot(0.56),
+                // places he wanders to on his own: the whole stretch of sand
+                w1: spot(0.15), w2: spot(0.27), w3: spot(0.45), w4: spot(0.53), w5: spot(0.6), w6: spot(0.74),
+              }),
         },
       };
+      if (play) Object.assign(out.spots, play.spots(out));
+      return out;
     },
+    /** The places to play on the desktop (chest, vent, castle, wreck). */
+    play,
     tubeAt() {
       return { x: 0, y: 0, a: 0 };
     },
@@ -1065,6 +1075,56 @@ export function createAquariumDesk(opts = {}) {
      * Light sources that should light Drip: [{x, y, col:'r,g,b', a, range}]. The desk paints
      * each as a glow on his facing side.
      */
+    /** The mouse over the water: fish get curious about it. */
+    cursor: null,
+    /**
+     * A click at (x, y). Returns what it touched ('clam', 'fish', 'life', 'sand', 'water')
+     * after making it react.
+     */
+    touch(x, y, L) {
+      const { u } = L;
+      const b = L.spots.bed;
+      if (b && Math.abs(x - b.x) < 130 * u && y > b.y - 110 * u && y < b.y + 40 * u) {
+        // a tap on the shell: it opens for a look and lets out a breath of bubbles
+        if (clamYawn > -0.1) clamYawn = -0.01;
+        for (let k = 0; k < 14; k++) clamBubbles.push({ x: b.x + (Math.random() - 0.5) * 120 * u, y: b.y - 24 * u, r: (2 + Math.random() * 5) * u, v: (50 + Math.random() * 60) * u, ph: Math.random() * TAU });
+        return 'clam';
+      }
+      if (life.touch && life.touch(x, y, L)) return 'life';
+      const pt = play && play.touch(x, y, L);
+      if (pt) return pt;
+      let hit = null;
+      for (const f of fish) {
+        if (f.far || (f.vis ?? 1) < 0.3) continue;
+        if (Math.hypot(f.x - x, f.y - y) < 70 * u * f.s) hit = f;
+      }
+      if (hit) {
+        // it darts off, and so does anyone close by
+        for (const f of fish) {
+          const d = Math.hypot(f.x - x, f.y - y);
+          if (d > 320 * u) continue;
+          const away = Math.sign(f.x - x) || 1;
+          f.vx = away * between(380, 520) * u * (f.far ? 0.6 : 1);
+          f.vy = (Math.sign(f.y - y) || -1) * between(60, 140) * u;
+          f.flee = 4;
+        }
+        return 'fish';
+      }
+      if (y > L.groundAt(x) - 25 * u) {
+        // the sand: a puff and a ring, and anything nearby notices
+        for (let k = 0; k < 22; k++) {
+          const a = Math.PI + R0() * Math.PI;
+          puffs.push({ x: x + Math.cos(a) * 20 * u, y: y - 4 * u, vx: Math.cos(a) * between(40, 160) * u, vy: Math.sin(a) * between(30, 110) * u, r: between(6, 15) * u, a: 0.5 });
+        }
+        rings.push({ x, y: y + 4 * u, r: 20 * u, a: 0.45 });
+        current.burst(x / L.W, 0.5, 0.03);
+        return 'sand';
+      }
+      // the open water: a swirl of bubbles
+      for (let k = 0; k < 16; k++) bubbles.push({ x: x + (R0() - 0.5) * 40 * u, y: y + (R0() - 0.5) * 40 * u, r: between(2, 7) * u, v: between(60, 160) * u, ph: R0() * TAU });
+      current.burst(x / L.W, 0.6, 0.04);
+      return 'water';
+    },
     lights(L) {
       const o = L.o || {};
       const { W, H, u } = L;
@@ -1290,7 +1350,25 @@ export function createAquariumDesk(opts = {}) {
           f.vis += ((i < want ? 1 : 0) - f.vis) * Math.min(1, dt * 0.5);
         });
       }
+      const cur = world.cursor;
       for (const f of fish) {
+        // a dart (you poked at it) settles back to a cruise
+        if (Math.abs(f.vx) > f.cruise) f.vx -= Math.sign(f.vx) * (Math.abs(f.vx) - f.cruise) * Math.min(1, dt * 1.1);
+        f.base += (f.vy || 0) * dt;
+        f.vy = (f.vy || 0) * Math.exp(-dt * 1.5);
+        f.base = clamp(f.base, H * 0.1, H * 0.66);
+        f.flee = Math.max(0, (f.flee || 0) - dt);
+        // curious: a near fish comes to nose at the mouse when it's held still in the water
+        if (cur && !f.far && !f.flee && cur.still > 1.2 && cur.y < L.groundAt(cur.x) - 60 * u) {
+          const dx = cur.x - f.x;
+          const dy = cur.y - f.base;
+          if (Math.hypot(dx, dy) < 520 * u) {
+            const want = Math.abs(dx) > 70 * u ? Math.sign(dx) * f.cruise : f.vx * 0.9;
+            f.vx += (want - f.vx) * Math.min(1, dt * 1.5);
+            if (Math.abs(f.vx) < 6 * u) f.vx = Math.sign(dx || 1) * 6 * u;
+            f.base += dy * Math.min(1, dt * 0.8);
+          }
+        }
         f.x += f.vx * dt;
         f.y = f.base + Math.sin(t * 0.5 + f.ph) * 20 * u;
         if ((f.x > W + 150 * u && f.vx > 0) || (f.x < -150 * u && f.vx < 0)) f.vx = -f.vx;
@@ -1311,6 +1389,8 @@ export function createAquariumDesk(opts = {}) {
       // a light haze in front of the kelp so the rocks stand forward
       g.fillStyle = `rgba(110,195,232,${0.05 * day})`;
       g.fillRect(0, 0, W, H);
+      // the old shipwreck out in the distance
+      if (play) play.drawBack(g, t, L, o);
       // the near kelp: golden-green, sharper, and it leans away when Drip comes close
       {
         const ng = near.getContext('2d');
@@ -1637,8 +1717,14 @@ export function createAquariumDesk(opts = {}) {
       g.restore();
       // the residents: crab on the sand, turtle, seahorse, puffer and jellies in the water
       life.step(dt, t, L, drip, o);
+      if (play) {
+        play.step(dt, t, L, drip);
+        play.inWreck(!!(drip && drip.inside));
+        play.drawFloor(g, t, L);
+      }
       life.drawFloor(g, t, L);
       life.drawMid(g, t, L, o);
+      if (play) play.drawMid(g, t, L);
       for (const f of fish) {
         if (f.far || f.vis < 0.02) continue;
         g.save();
