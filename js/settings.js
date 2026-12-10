@@ -9,7 +9,7 @@ const KEY = 'kraken-faces:settings';
 
 export const FACES = [
   { id: 'lava', name: 'Lava lamp', blurb: 'Colour follows your CPU temperature, speed follows load.' },
-  { id: 'porthole', name: 'Weather porthole', blurb: 'A window onto the real sky and weather outside.' },
+  { id: 'porthole', name: 'Weather', blurb: 'A little world outside: real sky, weather and seasons.' },
   { id: 'day', name: 'Day planner', blurb: 'Your schedule as a ring: what now, how long left, what next.' },
   { id: 'pet', name: 'Drip the pet', blurb: 'A coolant droplet that reacts to your PC, your day and the weather.' },
 ];
@@ -24,6 +24,7 @@ export const DEFAULTS = {
   units: 'C',
   clock24: true,
   showStats: true,
+  zoom: 1,
   lava: {
     sensor: 'cpu',
     palette: 'thermal',

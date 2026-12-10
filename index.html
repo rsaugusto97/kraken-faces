@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Kraken Faces</title>
-  <meta name="description" content="Custom faces for the NZXT Kraken Elite LCD: lava lamp, weather porthole, day planner and a pet." />
+  <meta name="description" content="Custom faces for the NZXT Kraken Elite LCD: lava lamp, weather, day planner and a pet." />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -78,7 +78,13 @@
             </div>
           </div>
           <label class="row toggle"><input type="checkbox" data-bind="clock24" /><span>24-hour clock</span></label>
-          <label class="row toggle"><input type="checkbox" data-bind="showStats" /><span>Show small CPU/GPU readout on every face</span></label>
+          <label class="row toggle"><input type="checkbox" data-bind="showStats" /><span>Show CPU/GPU chips on the lava lamp, planner and pet</span></label>
+          <label class="row inline">
+            <span>Screen fit</span>
+            <input type="range" min="80" max="120" step="1" id="zoomRange" class="zoom" aria-label="Screen fit" />
+            <output id="zoomOut">100%</output>
+          </label>
+          <p class="hint">If the edges look cut off on your cooler, lower this. If there's a black border, raise it.</p>
         </div>
 
         <div class="card" data-face="lava">
@@ -109,7 +115,7 @@
 
         <div class="card" data-face="porthole">
           <h2>Weather</h2>
-          <p class="hint">Used by the porthole and by the pet (umbrella, beanie, sunglasses).</p>
+          <p class="hint">Used by the weather face and by the pet (umbrella, beanie, sunglasses).</p>
           <div class="row">
             <span class="label">Location</span>
             <strong id="placeNow">Not set</strong>
@@ -130,9 +136,10 @@
           </div>
           <label class="stack">
             <span class="label">Schedule <span class="hint inline">one block per line: <code>HH:MM Label</code>, finish with <code>HH:MM End</code></span></span>
-            <textarea data-bind="day.schedule" rows="10" spellcheck="false"></textarea>
+            <textarea data-bind="day.schedule" rows="12" spellcheck="false"></textarea>
           </label>
-          <p class="hint">Names choose the colour: <span class="dot focus"></span>Focus/Work, <span class="dot break"></span>Break/Lunch, <span class="dot meeting"></span>Meeting/Standup/Call. Anything else gets its own colour.</p>
+          <p class="hint">Names choose the colour and icon: <span class="dot focus"></span>Focus/Work, <span class="dot break"></span>Break/Coffee, <span class="dot meal"></span>Lunch/Dinner, <span class="dot meeting"></span>Meeting/Standup/Call. Anything else gets its own colour.</p>
+          <p class="hint">Different hours on some days? Add a day header and that day's lines under it, for example <code>Fri:</code> then <code>09:00 Focus</code>, <code>13:00 End</code>. Lines above any header are your normal day. Headers like <code>Mon, Wed:</code> or <code>Tue-Thu:</code> work too.</p>
           <label class="row inline">
             <span>Warn</span>
             <input type="number" min="0" max="60" data-bind="day.warn" class="num" />

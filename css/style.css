@@ -1,3 +1,18 @@
+@font-face {
+  font-family: "Nunito";
+  src: url("../fonts/nunito-latin.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Nunito";
+  src: url("../fonts/nunito-latin-ext.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
   --bg: #0b0d12;
   --panel: #141821;
@@ -9,7 +24,7 @@
   --accent-2: #5b8cff;
   --radius: 14px;
   color-scheme: dark;
-  font-family: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-family: Nunito, "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -131,9 +146,12 @@ textarea { width: 100%; font-family: ui-monospace, "Cascadia Mono", Consolas, mo
 .chip input:focus-visible + span { outline: 2px solid var(--accent); }
 
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 8px; vertical-align: 0; }
-.dot.focus { background: #5b8cff; }
-.dot.break { background: #34d399; }
-.dot.meeting { background: #c084fc; }
+.dot.focus { background: #7ea6ff; }
+.dot.break { background: #4fe0a6; }
+.dot.meeting { background: #c9a2ff; }
+.dot.meal { background: #ffb86b; }
+input.zoom { width: 180px; }
+#zoomOut { color: var(--text); font-variant-numeric: tabular-nums; min-width: 44px; }
 
 .search { display: flex; gap: 8px; flex-wrap: wrap; }
 .search input { flex: 1 1 200px; }

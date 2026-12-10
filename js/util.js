@@ -43,8 +43,8 @@ export function rng(seed) {
   };
 }
 
-export const FONT =
-  '"Segoe UI Variable Display","Segoe UI","Inter",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif';
+// Nunito (bundled in /fonts, loaded in main.js): rounded, friendly and very legible on the LCD.
+export const FONT = '"Nunito","Segoe UI","Inter",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif';
 
 /** Draw one line of text. Options: size, weight, color, align, base, shadow, alpha, spacing. */
 export function text(g, str, x, y, o = {}) {
@@ -59,9 +59,17 @@ export function text(g, str, x, y, o = {}) {
   g.textBaseline = base;
   if ('letterSpacing' in g) g.letterSpacing = `${spacing}px`;
   if (shadow) {
-    g.shadowColor = 'rgba(0,0,0,.5)';
+    g.shadowColor = o.shadowColor || 'rgba(0,0,0,.45)';
     g.shadowBlur = shadow;
     g.shadowOffsetY = shadow / 4;
+  }
+  if (o.outline) {
+    // soft "sticker" outline so white text reads over bright clouds and snow
+    g.lineJoin = 'round';
+    g.lineWidth = o.outlineWidth || Math.max(4, size * 0.09);
+    g.strokeStyle = o.outline;
+    g.strokeText(str, x, y);
+    g.shadowColor = 'transparent';
   }
   g.fillStyle = color;
   g.fillText(str, x, y);
@@ -76,8 +84,10 @@ export function textWidth(g, str, size, weight = 400) {
   return w;
 }
 
-export function roundRect(g, x, y, w, h, r) {
-  g.beginPath();
+/** Rounded rectangle path. Pass begin=false to add it to the current path. */
+export function roundRect(g, x, y, w, h, r, begin = true) {
+  r = Math.min(r, w / 2, h / 2);
+  if (begin) g.beginPath();
   g.moveTo(x + r, y);
   g.arcTo(x + w, y, x + w, y + h, r);
   g.arcTo(x + w, y + h, x, y + h, r);

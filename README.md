@@ -2,14 +2,14 @@
 
 Custom faces for the **NZXT Kraken Elite** LCD (640×640, round), shown through NZXT CAM's *Web Integration* mode. It's a static web page with no build step, no account and no tracking.
 
-![The four faces: lava lamp, weather porthole, day planner, pet](assets/preview.png)
+![The four faces: lava lamp, weather, day planner, Drip the pet](assets/preview.png)
 
 | Face | What it shows |
 | --- | --- |
-| **Lava lamp** | Blobs whose colour follows CPU (or GPU, or coolant) temperature, from blue to red, and whose speed follows load. The number is optional. |
-| **Weather porthole** | A ship's window onto your real sky. The sun and moon are where they actually are, with the real moon phase. Clouds, rain, snow, fog and lightning come from the live forecast. Shows the temperature, high/low, and the next 12 hours. |
-| **Day planner** | Your schedule as a ring. Shows the current block, time left in it, what's next and how much of the day is left. The inner ring pulses amber a few minutes before a block ends. Shows the next start time after hours and on days off. |
-| **Drip the pet** | A coolant droplet that sweats under load, overheats when your CPU does, gets star-eyed when you game, and sleeps at night. It stretches on breaks and warns you before meetings. Carries an umbrella when it rains, wears a beanie when it's cold, and sunglasses when it's sunny. |
+| **Lava lamp** | Blobs whose colour follows CPU (or GPU, or coolant) temperature, from blue to red, and whose speed follows load. A gauge around the edge shows where the temperature sits between cool and hot. |
+| **Weather** | A little illustrated world that fills the screen. The sun and moon are where they really are, with the real moon phase, and the land changes with the seasons: blossoms in spring, fireflies on summer nights, falling leaves in autumn, snow that settles in winter. Rain, fog, storms and rainbows come from the live forecast. A cottage lights up after dark and puffs smoke when it's cold. Forecast tiles cover the next 12 hours. |
+| **Day planner** | Your schedule as a soft ring around the edge, labelled along the curve. Done blocks fade, and the current one glows and fills up. The middle shows an icon, the time left (a seconds countdown in the last few minutes), what's next and how much of the day remains. Days can have their own schedules. |
+| **Drip the pet** | A coolant droplet with arms and a life of its own. It hops around, waves, dances, winks, pops bubbles, and jumps when the CPU suddenly spikes. It sweats under load, fans itself when hot, games with a controller, types on a laptop when busy and sleeps in a nightcap. It stretches on breaks, warns you before meetings, carries an umbrella in the rain and wears a Santa hat in December. |
 
 You can pin one face or rotate through several, cross-fading between them.
 
@@ -39,7 +39,22 @@ One block per line, `HH:MM Label`. Each block runs until the next line. Finish t
 17:30 End
 ```
 
-The name picks the colour and how the pet reacts: *Focus/Work/Code* (blue), *Break/Lunch/Walk/Coffee* (green, and the pet stretches), *Meeting/Standup/Call/Sync/Review* (purple, and the pet warns you beforehand). Anything else gets its own colour.
+The name picks the colour, the icon and how the pet reacts: *Focus/Work/Code* (blue), *Break/Coffee/Walk* (green, and the pet stretches), *Lunch/Dinner* (orange), *Meeting/Standup/Call/Sync/Review* (purple, and the pet warns you beforehand). Anything else gets its own colour.
+
+Different hours on some days? Put that day's lines under a day header. Lines above any header are your normal day:
+
+```
+09:00 Focus
+...
+17:30 End
+
+Fri:
+09:00 Standup
+09:15 Deep work
+13:00 End
+```
+
+Headers like `Mon, Wed:` or `Tue-Thu:` work too.
 
 ## Trying it locally
 
@@ -56,6 +71,9 @@ python3 -m http.server 8000
 - `js/monitor.js` registers `window.nzxt.v1.onMonitoringDataUpdate`, which CAM calls once a second. Values are smoothed every frame.
 - `js/engine.js` runs one canvas at CAM's target FPS (30 by default) and handles rotation and cross-fades.
 - `js/faces/*.js` are the four faces. The lava lamp renders with WebGL (falls back to a low-res software renderer). Each face takes roughly 1–3 ms per frame.
+- `js/ui.js` has the shared stat chips and temperature colours.
+- Text uses [Nunito](https://github.com/googlefonts/nunito), bundled in `fonts/` (SIL Open Font License).
+- **Screen fit** in settings scales everything if your screen crops the edges or shows a border.
 - `js/weather.js` fetches from [Open-Meteo](https://open-meteo.com/) every 15 minutes. It sends only your city's coordinates and needs no API key.
 - `js/astro.js` handles sun and moon positions. `js/schedule.js` parses the day planner.
 - Settings live in `localStorage` and in the link. Nothing is sent anywhere else.

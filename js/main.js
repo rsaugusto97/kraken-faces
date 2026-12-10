@@ -6,6 +6,13 @@ import { loadSettings, onSettingsChanged, readStoredSettings } from './settings.
 import { hookNzxt, startDemo } from './monitor.js';
 import { createEngine } from './engine.js';
 
+// The bundled font is declared in css/style.css. Wait for it (briefly) before drawing,
+// so the canvas doesn't start with a fallback font.
+const fontReady = Promise.race([
+  Promise.all(['400 20px Nunito', '800 20px Nunito'].map((f) => document.fonts.load(f))).catch(() => {}),
+  new Promise((r) => setTimeout(r, 2000)),
+]);
+
 const href = location.href;
 const isKraken = /[?&#]kraken=1/.test(href);
 const isDisplay = isKraken || /[?&#]display=1/.test(href);
@@ -38,9 +45,9 @@ if (isDisplay) {
 
   hookNzxt();
   if (!isKraken || /[?&#]demo=1/.test(href)) startDemo();
-  createEngine(canvas, { getSettings: () => settings, kraken: isKraken });
+  fontReady.then(() => createEngine(canvas, { getSettings: () => settings, kraken: isKraken }));
 } else {
   hookNzxt(); // harmless if CAM also feeds the settings view
   startDemo();
-  import('./config.js').then((m) => m.initConfig());
+  fontReady.then(() => import('./config.js')).then((m) => m.initConfig());
 }

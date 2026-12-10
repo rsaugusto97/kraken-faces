@@ -1,8 +1,9 @@
 // Lava lamp: metaballs whose colour tracks a temperature and whose speed tracks load.
-// The blob field is computed at low resolution and scaled up, which keeps the cost
-// tiny (a few hundred thousand multiply-adds per frame) and gives the soft glow.
+// Rendered with WebGL (software fallback). A gauge around the edge shows where the
+// temperature sits between "cool" and "hot".
 
-import { TAU, clamp, ease, hex, invLerp, mix, ramp, rng, smoothstep, tempStr, pctStr, text } from '../util.js';
+import { TAU, clamp, ease, hex, invLerp, mix, ramp, rng, smoothstep, tempStr, pctStr, text, textWidth } from '../util.js';
+import { chips, pill, sensorChips } from '../ui.js';
 
 const P = (stops) => stops.map(([p, c]) => [p, hex(c)]);
 
@@ -87,35 +88,89 @@ export default function createLava() {
       const colors = { blobC, coreC, topC, botC };
       if (!(gl && gl.draw(g, pts, colors))) drawSoftware(g, pts, colors);
 
-      // Glass: a soft vertical reflection and a darker rim.
+      // Glass: a soft vertical reflection and a gentle rim.
       const hl = g.createLinearGradient(130, 0, 290, 0);
       hl.addColorStop(0, 'rgba(255,255,255,0)');
       hl.addColorStop(0.5, 'rgba(255,255,255,0.05)');
       hl.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = hl;
       g.fillRect(130, 0, 160, 640);
-      const rim = g.createRadialGradient(320, 320, 230, 320, 320, 322);
+      const rim = g.createRadialGradient(320, 320, 270, 320, 320, 322);
       rim.addColorStop(0, 'rgba(0,0,0,0)');
-      rim.addColorStop(1, 'rgba(0,0,0,0.55)');
+      rim.addColorStop(1, 'rgba(0,0,0,0.35)');
       g.fillStyle = rim;
       g.fillRect(0, 0, 640, 640);
 
-      if (cfg.showNumber) {
-        const units = settings.units;
-        text(g, tempStr(temp, units), 336, 348, { size: 150, weight: 200, shadow: 24, spacing: -4 });
-        const sub = temp == null && env.waitingForCam ? 'Waiting for CAM…' : `${sensor.label} · ${pctStr(load)} load`;
-        text(g, sub, 320, 396, { size: 24, weight: 500, alpha: 0.85, shadow: 12, spacing: 1 });
-        if (settings.showStats) {
-          const extra = [];
-          if (cfg.sensor !== 'gpu' && sys.gpuTemp != null) extra.push(`GPU ${tempStr(sys.gpuTemp, units)}`);
-          if (cfg.sensor !== 'cpu' && sys.cpuTemp != null) extra.push(`CPU ${tempStr(sys.cpuTemp, units)}`);
-          if (cfg.sensor !== 'liquid' && sys.liquidTemp != null) extra.push(`Liquid ${tempStr(sys.liquidTemp, units)}`);
-          if (extra.length) text(g, extra.join('  ·  '), 320, 432, { size: 19, weight: 500, alpha: 0.6, shadow: 10 });
-        }
+      if (!cfg.showNumber) return;
+      const units = settings.units;
+
+      // Soft shade behind the readout so it stays legible over bright wax.
+      const shade = g.createRadialGradient(320, 320, 0, 320, 320, 230);
+      shade.addColorStop(0, 'rgba(0,0,0,0.30)');
+      shade.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = shade;
+      g.fillRect(0, 0, 640, 640);
+
+      drawGauge(g, temp == null ? 0 : clamp(heat), env.t);
+
+      text(g, sensor.label.toUpperCase(), 320, 206, { size: 26, weight: 900, spacing: 6, alpha: 0.9, shadow: 14 });
+      text(g, tempStr(temp, units), 338, 352, { size: 176, weight: 800, spacing: -6, shadow: 30, shadowColor: 'rgba(0,0,0,.55)' });
+      const sub = temp == null && env.waitingForCam ? 'Waiting for CAM…' : `${pctStr(load)} load`;
+      const sw = textWidth(g, sub, 24, 800) + 40;
+      pill(g, 320 - sw / 2, 384, sw, 44, { fill: 'rgba(0,0,0,0.35)', stroke: 'rgba(255,255,255,0.18)' });
+      text(g, sub, 320, 414, { size: 24, weight: 800 });
+
+      if (settings.showStats) {
+        const items = sensorChips(sys, units, [cfg.sensor, 'ram']);
+        chips(g, items, 320, 548, { fill: 'rgba(0,0,0,0.38)' });
       }
     },
   };
 }
+
+// Gauge hugging the edge: 270° sweep from bottom-left, clockwise, gap at the bottom.
+const G0 = (3 * Math.PI) / 4;
+const GSWEEP = (3 * Math.PI) / 2;
+const GAUGE = P([[0, '#67e8f9'], [0.3, '#5eead4'], [0.5, '#a3e635'], [0.66, '#facc15'], [0.82, '#fb923c'], [1, '#f87171']]);
+function drawGauge(g, h, t) {
+  const R0 = 300;
+  g.save();
+  g.lineCap = 'round';
+  g.lineWidth = 18;
+  g.strokeStyle = 'rgba(255,255,255,0.14)';
+  g.beginPath();
+  g.arc(320, 320, R0, G0, G0 + GSWEEP);
+  g.stroke();
+  const end = G0 + GSWEEP * Math.max(0.001, h);
+  let stroke;
+  if (g.createConicGradient) {
+    stroke = g.createConicGradient(G0 - 0.08, 320, 320);
+    for (let i = 0; i <= 10; i++) stroke.addColorStop((i / 10) * 0.77, rgbStr(ramp(GAUGE, i / 10)));
+    stroke.addColorStop(1, rgbStr(ramp(GAUGE, 0)));
+  } else stroke = rgbStr(ramp(GAUGE, h));
+  g.strokeStyle = stroke;
+  g.shadowColor = rgbStr(ramp(GAUGE, h), 0.8);
+  g.shadowBlur = 16;
+  g.beginPath();
+  g.arc(320, 320, R0, G0, end);
+  g.stroke();
+  // knob
+  const kx = 320 + Math.cos(end) * R0;
+  const ky = 320 + Math.sin(end) * R0;
+  g.shadowBlur = 18;
+  g.shadowColor = 'rgba(255,255,255,0.7)';
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.arc(kx, ky, 13 + Math.sin(t * 3) * 0.8, 0, TAU);
+  g.fill();
+  g.shadowBlur = 0;
+  g.fillStyle = rgbStr(ramp(GAUGE, h));
+  g.beginPath();
+  g.arc(kx, ky, 6.5, 0, TAU);
+  g.fill();
+  g.restore();
+}
+const rgbStr = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
 // ---- software renderer (fallback): low-res field, scaled up ----
 let soft = null;

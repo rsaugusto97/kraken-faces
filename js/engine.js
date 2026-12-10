@@ -62,9 +62,16 @@ export function createEngine(canvas, opts) {
       dayStatus: dayStatus(settings.day, date),
     };
 
-    // Scale 640-unit drawing to the real canvas size.
-    const scale = canvas.width / 640;
-    g.setTransform(scale, 0, 0, scale, 0, 0);
+    // Scale 640-unit drawing to the real canvas size, plus the user's "screen fit" zoom.
+    const zoom = Math.min(1.2, Math.max(0.8, settings.zoom || 1));
+    const scale = (canvas.width / 640) * zoom;
+    const off = (canvas.width - 640 * scale) / 2;
+    if (zoom < 1) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    g.setTransform(scale, 0, 0, scale, off, off);
     face(current).render(g, env);
 
     if (fade < 1 && previous) {
@@ -72,9 +79,8 @@ export function createEngine(canvas, opts) {
       bg.setTransform(1, 0, 0, 1, 0, 0);
       face(previous).render(bg, env);
       g.save();
-      g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalAlpha = 1 - fade;
-      g.drawImage(buf, 0, 0, canvas.width, canvas.height);
+      g.drawImage(buf, 0, 0, 640, 640);
       g.restore();
     }
     lastFrame = performance.now();

@@ -39,7 +39,7 @@ export function initConfig() {
     .map(([id, p]) => `<option value="${id}">${esc(p.name)}</option>`)
     .join('');
   $('previewTabs').innerHTML = FACES.map(
-    (f) => `<button type="button" role="tab" data-face="${f.id}">${esc(f.name.split(' ')[0] === 'Drip' ? 'Pet' : f.name.split(' ')[0])}</button>`,
+    (f) => `<button type="button" role="tab" data-face="${f.id}">${esc({ lava: 'Lava', porthole: 'Weather', day: 'Day', pet: 'Pet' }[f.id])}</button>`,
   ).join('');
 
   // ---- preview ----
@@ -77,6 +77,8 @@ export function initConfig() {
     if (document.activeElement !== $('rangeLo')) $('rangeLo').value = range[0];
     if (document.activeElement !== $('rangeHi')) $('rangeHi').value = range[1];
     $('rotateOpts').classList.toggle('off', !s.rotate);
+    if (document.activeElement !== $('zoomRange')) $('zoomRange').value = Math.round((s.zoom || 1) * 100);
+    $('zoomOut').textContent = `${Math.round((s.zoom || 1) * 100)}%`;
     $('placeNow').textContent = s.weather.lat != null ? s.weather.place || `${s.weather.lat.toFixed(2)}, ${s.weather.lon.toFixed(2)}` : 'Not set';
     $('camLink').value = displayLink(s);
   }
@@ -123,6 +125,10 @@ export function initConfig() {
     s.lava.ranges[s.lava.sensor] = r;
     commit();
   };
+  $('zoomRange').addEventListener('input', () => {
+    s.zoom = Number($('zoomRange').value) / 100;
+    commit();
+  });
   $('rangeLo').addEventListener('input', rangeInput(0));
   $('rangeHi').addEventListener('input', rangeInput(1));
 
