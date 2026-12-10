@@ -159,6 +159,56 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     // his shell held up in a hailstorm: the stones bounce off it
     world.shield = pet.shieldOn && walker.here ? { x: D.x, y: env.drip.headY - 70 * L.u, w: 280 * L.u } : null;
     walker.draw(g, box, L, dt, { top: TOP, noShadow: doing === 'read' || doing === 'nap' || doing === 'hide', tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
+    // the world's lights on him: each paints a glow on the side of him that faces it
+    const lights = world.lights && walker.here ? world.lights(L) : [];
+    if (lights.length) {
+      const lb = (drip.lit ||= document.createElement('canvas'));
+      if (lb.width !== box.width || lb.height !== box.height) {
+        lb.width = box.width;
+        lb.height = box.height;
+      }
+      const lg = lb.getContext('2d');
+      lg.setTransform(1, 0, 0, 1, 0, 0);
+      lg.globalCompositeOperation = 'copy';
+      lg.drawImage(box, 0, 0);
+      lg.globalCompositeOperation = 'source-in';
+      lg.fillStyle = '#000';
+      lg.fillRect(0, 0, lb.width, lb.height);
+      lg.globalCompositeOperation = 'lighter';
+      // Drip's middle, in the box and on screen
+      const bx = lb.width / 2;
+      const by = lb.height * 0.72;
+      const cy = (Number.isFinite(env.drip.headY) ? env.drip.headY : D.y - 160 * L.u) + 70 * L.u;
+      let any = false;
+      for (const li of lights) {
+        if (!Number.isFinite(li.x) || !Number.isFinite(li.y)) continue;
+        const dx = li.x - D.x;
+        const dy = li.y - cy;
+        const d = Math.hypot(dx, dy) || 1;
+        const a = li.a * clamp(1 - d / li.range);
+        if (a < 0.02) continue;
+        any = true;
+        const r = lb.width * 0.3;
+        const nx = dx / d;
+        const ny = dy / d;
+        const gr = lg.createLinearGradient(bx + nx * r, by + ny * r, bx - nx * r * 0.2, by - ny * r * 0.2);
+        gr.addColorStop(0, `rgba(${li.col},${Math.min(1, a)})`);
+        gr.addColorStop(0.45, `rgba(${li.col},${Math.min(1, a) * 0.25})`);
+        gr.addColorStop(1, `rgba(${li.col},0)`);
+        lg.fillStyle = gr;
+        lg.fillRect(0, 0, lb.width, lb.height);
+      }
+      if (any) {
+        // keep it to his silhouette
+        lg.globalCompositeOperation = 'destination-in';
+        lg.drawImage(box, 0, 0);
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = 0.8;
+        walker.draw(g, lb, L, 0, { top: TOP, noShadow: true, tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
+        g.restore();
+      }
+    }
     // props in front of / beside him
     if (doing === 'garden') {
       g.save();

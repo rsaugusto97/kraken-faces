@@ -472,6 +472,13 @@ export function createReefSets() {
       return { snowGround, tink };
     },
 
+    /** The angler's lure, as a light: {x, y, a}. */
+    get lure() {
+      return lantern && lantern.lure ? { ...lantern.lure, a: K.fog } : null;
+    },
+    get moonX() {
+      return moonAt;
+    },
     get snowGround() {
       return snowGround;
     },

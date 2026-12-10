@@ -899,6 +899,30 @@ export function createAquariumDesk(opts = {}) {
         splash.push({ x: L.mouth.x, y: L.mouth.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40 * u, r: between(3, 8) * u, a: 1 });
       }
     },
+    /**
+     * Light sources that should light Drip: [{x, y, col:'r,g,b', a, range}]. The desk paints
+     * each as a glow on his facing side.
+     */
+    lights(L) {
+      const o = L.o || {};
+      const { W, H, u } = L;
+      const out = [];
+      const dark = o.dark || 0;
+      const K = sets.K;
+      const b = wx.boltLight;
+      if (b) out.push({ x: b.x, y: b.y, col: '170,210,255', a: 1.1 * b.a, range: 900 * u });
+      const lure = sets.lure;
+      if (lure) out.push({ x: lure.x, y: lure.y, col: '255,210,120', a: 0.9 * lure.a, range: 520 * u });
+      // the sun from above (warm, gold when hot), the moon from above on clear nights
+      const sunA = (1 - dark) * Math.max(K.sunny, K.uv, K.hot) * 0.28;
+      if (sunA > 0.02 && L.light) out.push({ x: W * L.light.sunX, y: -200 * u, col: K.hot > 0.4 ? '255,220,140' : '255,248,225', a: sunA, range: 1e9 });
+      const moonA = dark * K.nightclear * 0.6;
+      if (moonA > 0.02) out.push({ x: W * sets.moonX, y: -200 * u, col: '170,200,255', a: moonA, range: 1e9 });
+      // the pipe's lamp glows after dark
+      if (dark > 0.05 && L.mouth) out.push({ x: L.mouth.x, y: L.mouth.y, col: '90,220,255', a: 0.6 * dark, range: 700 * u });
+      void H;
+      return out;
+    },
     back(g, env, L) {
       const { t, dt, sys } = env;
       const { W, H, u } = L;

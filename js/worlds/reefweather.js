@@ -254,6 +254,12 @@ export function createReefWeather() {
     get flash() {
       return flash;
     },
+    /** The bolt as a light source, while it's lit: {x, y, a}. */
+    get boltLight() {
+      if (!bolt || bolt.a < 0.02) return null;
+      const mid = bolt.lines[0].pts[Math.floor(bolt.lines[0].pts.length * 0.7)];
+      return { x: mid[0], y: mid[1], a: bolt.a };
+    },
     /** Strike now (previews and tests). */
     strike() {
       nextBolt = 0;
