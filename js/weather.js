@@ -1,8 +1,13 @@
 // Weather from Open-Meteo (free, no account, no API key). Refreshed every 15 minutes,
 // cached in localStorage so a reload shows the sky instantly.
 
+import { aqhiFrom } from './reefstate.js';
+
 const API = 'https://api.open-meteo.com/v1/forecast';
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
+const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+// NOAA's planetary K index (geomagnetic activity): says whether the northern lights are out.
+const KP = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
 const CACHE = 'kraken-faces:weather';
 const REFRESH = 15 * 60 * 1000;
 
@@ -21,13 +26,13 @@ let fake = false;
  * `opts.wind` (km/h) and `opts.gust` stir the water.
  */
 export function useFakeWeather(kind, temp = 12, opts = {}) {
-  const code = { clear: 0, partly: 2, cloudy: 3, fog: 45, rain: 63, storm: 95, snow: 73, freezing: 67, drizzle: 53, heavysnow: 75 }[kind] ?? 2;
+  const code = { clear: 0, partly: 2, cloudy: 3, fog: 45, rain: 63, heavyrain: 65, storm: 95, hail: 99, snow: 73, freezing: 67, drizzle: 53, heavysnow: 75 }[kind] ?? 2;
   const wind = opts.wind ?? (kind === 'storm' ? 45 : 12);
   const gust = opts.gust ?? wind * 1.6;
   const now = Date.now();
   const start = new Date();
   start.setHours(0, 0, 0, 0);
-  const wetKind = [61, 63, 65, 53, 67, 95].includes(code);
+  const wetKind = [61, 63, 65, 53, 67, 95, 99].includes(code);
   const snowy = [71, 73, 75].includes(code);
   const hours = Array.from({ length: 7 * 24 }, (_, i) => {
     const t = start.getTime() + i * 3600e3;
@@ -46,14 +51,41 @@ export function useFakeWeather(kind, temp = 12, opts = {}) {
   }));
   fake = true;
   weather.data = {
-    temp, feels: temp - (wind > 10 ? wind / 5 : 2), code, cover: { clear: 5, partly: 40, cloudy: 95, fog: 100, rain: 90, storm: 100, snow: 90, freezing: 100, drizzle: 95, heavysnow: 100 }[kind] ?? 40,
-    precip: wetKind ? 1.5 : 0, snow: snowy ? 1 : 0, wind, gust, windDir: 290, humidity: 80, isDay: 1, hi: temp + 4, lo: temp - 5, sunrise: null, sunset: null, hours, days,
+    temp, feels: temp - (wind > 10 ? wind / 5 : 2), code, cover: { clear: 5, partly: 40, cloudy: 95, fog: 100, rain: 90, heavyrain: 100, storm: 100, hail: 100, snow: 90, freezing: 100, drizzle: 95, heavysnow: 100 }[kind] ?? 40,
+    precip: code === 65 ? 9 : wetKind ? 1.5 : 0, hail: kind === 'hail', uv: opts.uv ?? (kind === 'clear' ? 4 : 1), aqhi: opts.aqhi ?? 2, kp: opts.kp ?? 2, snow: snowy ? 1 : 0, wind, gust, windDir: 290, humidity: 80, isDay: opts.isDay ?? 1, hi: temp + 4, lo: temp - 5, sunrise: null, sunset: null, hours, days,
   };
   weather.fetchedAt = now;
   weather.status = 'ok';
 }
 let inflight = false;
 let retryAt = 0;
+// UV, air quality and the K index come from other services, on their own slower clock,
+// and are merged into weather.data (uv, aqhi, kp). A failure there never blanks the sky.
+let extras = { uv: null, aqhi: null, kp: null };
+let extrasAt = 0;
+let extrasBusy = false;
+async function fetchExtras(lat, lon) {
+  extrasBusy = true;
+  extrasAt = Date.now();
+  const air = new URLSearchParams({ latitude: lat.toFixed(4), longitude: lon.toFixed(4), current: 'pm2_5,nitrogen_dioxide,ozone,uv_index', timezone: 'auto' });
+  const [a, k] = await Promise.allSettled([
+    fetch(`${AIR}?${air}`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+    fetch(KP).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+  ]);
+  if (a.status === 'fulfilled') {
+    const c = a.value.current || {};
+    extras.uv = c.uv_index ?? null;
+    extras.aqhi = aqhiFrom(c.nitrogen_dioxide, c.ozone, c.pm2_5);
+  }
+  if (k.status === 'fulfilled' && Array.isArray(k.value) && k.value.length > 1) {
+    // rows of [time, Kp, ...] (the first row may be a header); take the newest number
+    const rows = k.value.filter((r) => Array.isArray(r) ? !isNaN(parseFloat(r[1])) : r && r.Kp != null);
+    const last = rows[rows.length - 1];
+    if (last) extras.kp = parseFloat(Array.isArray(last) ? last[1] : last.Kp);
+  }
+  if (weather.data) Object.assign(weather.data, extras);
+  extrasBusy = false;
+}
 let failures = 0;
 
 /** WMO weather code -> description and the kind of sky to draw. */
@@ -158,6 +190,7 @@ async function fetchNow(lat, lon, k) {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = parse(await r.json());
     if (k !== key) return; // location changed meanwhile
+    Object.assign(data, extras);
     weather.data = data;
     weather.fetchedAt = Date.now();
     weather.status = 'ok';
@@ -193,6 +226,8 @@ export function tickWeather(settings) {
     weather.fetchedAt = 0;
     retryAt = 0;
     failures = 0;
+    extras = { uv: null, aqhi: null, kp: null };
+    extrasAt = 0;
     try {
       const c = JSON.parse(localStorage.getItem(CACHE) || 'null');
       if (c && c.key === k) {
@@ -206,6 +241,7 @@ export function tickWeather(settings) {
   }
   const now = Date.now();
   if (!inflight && now - weather.fetchedAt > REFRESH && now >= retryAt) fetchNow(lat, lon, k);
+  if (!extrasBusy && now - extrasAt > 2 * REFRESH) fetchExtras(lat, lon).catch(() => (extrasBusy = false));
 }
 
 /** City search for the settings page. */

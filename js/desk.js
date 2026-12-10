@@ -25,7 +25,10 @@ const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
  * Start the desktop on a canvas. `getSettings` returns current settings; `applySettings`
  * is called with newer settings from the hub. `size()` returns { W, H } in CSS pixels.
  */
-export function startDesk(canvas, { hub, getSettings, applySettings, size, timeOffset = () => 0, forcePeek = false, still = false }) {
+// Weather big enough that Drip drops what he's doing to live through it (js/reefstate.js).
+const HERO_WEATHER = new Set(['rain', 'heavyrain', 'storm', 'hail', 'snow', 'extremecold', 'windy', 'smoke', 'nightrain', 'nightsnow']);
+
+export function startDesk(canvas, { hub, getSettings, applySettings, size, timeOffset = () => 0, forcePeek = false, still = false, clean = false }) {
   const g = canvas.getContext('2d', { alpha: false });
   const brain = createBrain(hub, { getSettings, applySettings });
   const pet = createPet();
@@ -89,9 +92,13 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     L = world.layout(W, H, dpr);
 
     // ---- where is Drip in the room? He comes down the pipe, hops about, and goes back up ----
-    const act = brain.activity;
+    // big weather (rain, hail, a blizzard, a gale...) comes first: he stops what he's doing,
+    // comes front and centre and lives through it with you
+    const reefId = world.reef ? world.reef.id : null;
+    const hero = HERO_WEATHER.has(reefId);
+    const act = hero ? null : brain.activity;
     // keeping you company (no cooler): front and centre, doing what you do
-    let spotKey = env.doing ? 'middle' : act ? act.spot : 'middle';
+    let spotKey = env.doing || hero ? 'middle' : act ? act.spot : 'middle';
     if (!L.spots[spotKey]) spotKey = 'middle';
     // lightning: he takes cover in his clam until the storm quiets down
     const D0 = walker.D;
@@ -139,6 +146,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       forceMood: doing === 'nap' ? 'sleep' : null,
       hide: cover.hide,
       chill: world.chill || 0,
+      reef: world.reef ? { ...world.reef, tink: world.sets ? world.sets.tink : 0 } : null,
       doing: cover.inside ? null : env.doing,
       speechOut: speech,
       companion: env.companion,
@@ -148,6 +156,8 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       if (walker.here) pet.say(brain.say.text, 5);
     }
     pet.render(bg, petEnv);
+    // his shell held up in a hailstorm: the stones bounce off it
+    world.shield = pet.shieldOn && walker.here ? { x: D.x, y: env.drip.headY - 70 * L.u, w: 280 * L.u } : null;
     walker.draw(g, box, L, dt, { top: TOP, noShadow: doing === 'read' || doing === 'nap' || doing === 'hide', tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
     // props in front of / beside him
     if (doing === 'garden') {
@@ -161,6 +171,13 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     lastHit = walker.here ? { x: D.x, y: D.y - 110 * L.u, r: 120 * L.u } : null;
 
     world.front(g, env, L);
+    // at night he glows softly, a drop of light in the dark water
+    if (L.o && L.o.dark > 0.2 && walker.here && settings.pet.world !== 'room') {
+      g.save();
+      g.globalAlpha = 0.45 * L.o.dark;
+      walker.draw(g, box, L, 0, { top: TOP, noShadow: true, tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
+      g.restore();
+    }
 
     // ---- words on top: the notice board and speech ----
     let tg = g;
@@ -184,7 +201,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       today: ds.state === 'during' ? `${ds.current.label}: ${fmtDuration(ds.left)} left` : ds.state === 'after' ? 'Done for today' : ds.state === 'before' ? `Starts at ${fmtMins(ds.dayStart, settings.clock24)}` : 'Day off',
       next: env.companion.next ? `${fmtMins(minsOf(env.companion.next.at), settings.clock24)}  ${env.companion.next.line.split(/[.!]/)[0]}` : '',
     };
-    peek.board = noticeBoard(tg, L.board.x, L.board.y, L.board.w, env, info, world.boardStyle);
+    if (!clean) peek.board = noticeBoard(tg, L.board.x, L.board.y, L.board.w, env, info, world.boardStyle);
 
     // ---- the weather peek ----
     const news = brain.weatherNews;
@@ -198,14 +215,15 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       if (!peek.pinned) peek.until = 0;
     }
     if (forcePeek) peek.pinned = true;
+    if (clean) peek.until = 0;
     const want = peek.pinned || Date.now() < peek.until ? 1 : 0;
     peek.open = clamp(peek.open + (want ? dt / 0.45 : -dt / 0.3), 0, 1);
     peek.rect = weather.data ? weatherPanel(tg, L.board.x + L.board.w + 24 * L.u, L.board.y, 540 * L.u, env, weather.data, brain.tells, peek.open, tg !== g ? { img: canvas, scale: dpr } : null) : null;
 
     // ---- speech, at a readable size ----
     const headY = D.y + (speech.headY - 574) * S;
-    speechBubble(tg, speech.text, D.x, headY, speech.alpha, L.u * 1.1, W);
-    if (walker.here && care.water && !speech.alpha) speechBubble(tg, 'Water time! Click me when you’ve had a sip', D.x, headY, 1, L.u * 1.1, W);
+    if (!clean) speechBubble(tg, speech.text, D.x, headY, speech.alpha, L.u * 1.1, W);
+    if (!clean && walker.here && care.water && !speech.alpha) speechBubble(tg, 'Water time! Click me when you’ve had a sip', D.x, headY, 1, L.u * 1.1, W);
     if (fx) {
       const water = settings.pet.world !== 'room' && L.o;
       fx.canvas.style.display = water ? '' : 'none';

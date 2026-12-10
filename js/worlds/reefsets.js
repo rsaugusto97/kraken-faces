@@ -1,0 +1,1172 @@
+// The reef's weather looks, one per state (see js/reefstate.js), painted the way the weather
+// storyboard paints them: a sun hotspot with god rays and golden caustics on a sunny day, a
+// cloud's shadow drifting over the surface, rain streaking through the water, hail that
+// plinks through the surface and sinks, icicles and frosted rocks in the cold, the current
+// streaming in the wind, a golden shimmer in the heat, an orange haze in smoke, and the moon
+// wobbling in its window on a clear night.
+//
+// The reef weather (reefweather.js) does the surface itself (rings, ice, lightning); this
+// adds the set dressing on top. Each state fades in and out over about 20 seconds, so a
+// change in the weather drifts in the way real light does.
+//
+// Hooks, in drawing order: sky (just under the surface), rays (in the water, behind the
+// rocks), ground (on the sand, behind Drip), front (over Drip), post (after the grade).
+
+import { REEF_STATES, reefState } from '../reefstate.js';
+import { TAU, clamp, rng, smoothstep } from '../util.js';
+import { ceilY } from './reefweather.js';
+
+const R = rng(4242);
+const between = (a, b) => a + R() * (b - a);
+const FADE = 0.12; // per second: about 20 s to fully change
+
+// A caustic tile: the bright network of light a rippled surface throws on the sand.
+// Worley noise (distance to the second-nearest point minus the nearest) gives thin bright
+// lines between cells; it tiles seamlessly.
+function causticTile(seed, n = 18, size = 256) {
+  const r = rng(seed);
+  const pts = Array.from({ length: n }, () => [r() * size, r() * size]);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let f1 = 1e9;
+      let f2 = 1e9;
+      for (const [px, py] of pts) {
+        let dx = Math.abs(px - x);
+        let dy = Math.abs(py - y);
+        if (dx > size / 2) dx = size - dx;
+        if (dy > size / 2) dy = size - dy;
+        const d = dx * dx + dy * dy;
+        if (d < f1) {
+          f2 = f1;
+          f1 = d;
+        } else if (d < f2) f2 = d;
+      }
+      const e = Math.sqrt(f2) - Math.sqrt(f1);
+      const v = Math.exp(-e * 0.32);
+      const i = (y * size + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(255 * Math.min(1, v * 1.1));
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+/**
+ * Snow caps for a painted layer: the top rims of everything in it (rocks, coral), found by
+ * taking the layer away from itself shifted down, filled white and softened. Drawn over
+ * the layer with the snow cover as alpha.
+ */
+export function snowCaps(src, W, H, dpr, u) {
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  g.globalCompositeOperation = 'destination-out';
+  g.drawImage(src, 0, Math.round(22 * u * dpr));
+  g.globalCompositeOperation = 'source-in';
+  const wg = g.createLinearGradient(0, 0, 0, c.height);
+  wg.addColorStop(0, '#ffffff');
+  wg.addColorStop(1, '#e6f4ff');
+  g.fillStyle = wg;
+  g.fillRect(0, 0, c.width, c.height);
+  // soften and give it a lumpy edge
+  const s = document.createElement('canvas');
+  s.width = c.width;
+  s.height = c.height;
+  const sg = s.getContext('2d');
+  sg.filter = `blur(${Math.max(1, 1.6 * u * dpr).toFixed(1)}px)`;
+  sg.drawImage(c, 0, 0);
+  sg.filter = 'none';
+  sg.globalCompositeOperation = 'source-atop';
+  const r = rng(9);
+  for (let i = 0; i < 900; i++) {
+    sg.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.9)' : 'rgba(200,225,245,0.5)';
+    sg.beginPath();
+    sg.arc(r() * s.width, r() * s.height, (1 + r() * 2.5) * u * dpr, 0, TAU);
+    sg.fill();
+  }
+  void W;
+  void H;
+  return s;
+}
+
+// A hailstone: a lumpy, faceted ball of ice.
+function hailShape(r, seed) {
+  const q = rng(seed);
+  const n = 7 + Math.floor(q() * 3);
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * TAU + q() * 0.3;
+    const rr = r * (0.82 + q() * 0.3);
+    return [Math.cos(a) * rr, Math.sin(a) * rr];
+  });
+}
+function drawHail(g, s, u) {
+  g.save();
+  g.translate(s.x, s.y);
+  g.rotate(s.rot);
+  const r = s.r;
+  const gr = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r * 1.1);
+  gr.addColorStop(0, '#ffffff');
+  gr.addColorStop(0.6, '#eef4fa');
+  gr.addColorStop(1, '#c2d2e2');
+  g.fillStyle = gr;
+  g.beginPath();
+  s.shape.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.closePath();
+  g.fill();
+  g.strokeStyle = 'rgba(110,135,165,0.9)';
+  g.lineWidth = Math.max(1, r * 0.1);
+  g.stroke();
+  // facets
+  g.strokeStyle = 'rgba(255,255,255,0.7)';
+  g.lineWidth = Math.max(0.6, r * 0.07);
+  g.beginPath();
+  g.moveTo(s.shape[0][0] * 0.4, s.shape[0][1] * 0.4);
+  g.lineTo(s.shape[2][0] * 0.9, s.shape[2][1] * 0.9);
+  g.moveTo(s.shape[0][0] * 0.4, s.shape[0][1] * 0.4);
+  g.lineTo(s.shape[5][0] * 0.9, s.shape[5][1] * 0.9);
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.95)';
+  g.beginPath();
+  g.ellipse(-r * 0.35, -r * 0.4, r * 0.22, r * 0.14, -0.6, 0, TAU);
+  g.fill();
+  g.restore();
+  void u;
+}
+
+// A snowflake crystal, six arms with little branches.
+function flake(g, x, y, r, rot, a) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(rot);
+  g.strokeStyle = `rgba(255,255,255,${a})`;
+  g.lineWidth = Math.max(1, r * 0.16);
+  g.lineCap = 'round';
+  g.beginPath();
+  for (let k = 0; k < 6; k++) {
+    const c = Math.cos((k * TAU) / 6);
+    const s = Math.sin((k * TAU) / 6);
+    g.moveTo(0, 0);
+    g.lineTo(c * r, s * r);
+    const bx = c * r * 0.55;
+    const by = s * r * 0.55;
+    for (const d of [-1, 1]) {
+      const a2 = (k * TAU) / 6 + d * 0.8;
+      g.moveTo(bx, by);
+      g.lineTo(bx + Math.cos(a2) * r * 0.32, by + Math.sin(a2) * r * 0.32);
+    }
+  }
+  g.stroke();
+  g.restore();
+}
+
+// A four-point twinkle.
+function twinkle(g, x, y, r, a, col = '255,255,255') {
+  g.fillStyle = `rgba(${col},${a})`;
+  g.beginPath();
+  g.moveTo(x, y - r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.quadraticCurveTo(x, y, x, y + r);
+  g.quadraticCurveTo(x, y, x - r, y);
+  g.quadraticCurveTo(x, y, x, y - r);
+  g.fill();
+  const gl = g.createRadialGradient(x, y, 0, x, y, r * 0.9);
+  gl.addColorStop(0, `rgba(${col},${a * 0.5})`);
+  gl.addColorStop(1, `rgba(${col},0)`);
+  g.fillStyle = gl;
+  g.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+const tintCache = new Map();
+function tinted(tile, col) {
+  const key = tile.id + col.join(',');
+  let c = tintCache.get(key);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = tile.width;
+    c.height = tile.height;
+    const g = c.getContext('2d');
+    g.drawImage(tile, 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = `rgb(${col.join(',')})`;
+    g.fillRect(0, 0, c.width, c.height);
+    tintCache.set(key, c);
+  }
+  return c;
+}
+
+export function createReefSets() {
+  const K = Object.fromEntries(REEF_STATES.map((s) => [s, 0]));
+  let current = reefState(null, 0);
+  let primed = false;
+  let tiles = null;
+  const streaks = []; // rain falling through the water
+  const hail = []; // hailstones sinking
+  const lying = []; // hailstones on the sand
+  const flakes = []; // snow drifting down
+  const crystals = []; // ice crystals hanging in the water (extreme cold)
+  const currentLines = []; // the wind's current streaming past
+  const soot = []; // smoke specks
+  const glints = []; // sparkles in the sun
+  const drips = []; // drops falling off icicles
+  let icicles = null;
+  let snowGround = 0; // snow lying on the sand and rocks, 0..1
+  let groundTex = null;
+  let lantern = null; // the lantern fish in the fog
+  let tink = 0;
+  let lastDt = 1 / 30;
+
+  // shorthand weights
+  const w = () => ({
+    sun: Math.max(K.sunny, K.uv * 1.25, K.hot * 0.95),
+    rain: Math.max(K.rain, K.heavyrain * 1.6, K.nightrain, K.storm * 1.3, K.hail * 0.8),
+    snow: Math.max(K.snow, K.nightsnow),
+    cold: Math.max(K.freezing, K.extremecold, K.snow * 0.5, K.nightsnow * 0.5),
+    night: Math.max(K.nightclear, K.nightrain * 0.6, K.nightsnow * 0.6),
+  });
+
+  function paintGroundSnow(L) {
+    const { W, H, u, dpr } = L;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(W * dpr);
+    c.height = Math.ceil(H * dpr);
+    const g = c.getContext('2d');
+    g.scale(dpr, dpr);
+    const r = rng(31);
+    // drifts lying on the sand, thicker in the hollows, patchy near you
+    for (let i = 0; i < W / (5 * u); i++) {
+      const x = r() * W;
+      const gy = L.groundAt(x);
+      const y = gy + r() ** 1.7 * (H - gy);
+      const near = (y - gy) / (H - gy);
+      const rx = (30 + r() * 90) * u * (0.6 + near * 1.4);
+      const ry = rx * (0.16 + r() * 0.1);
+      const sg = g.createRadialGradient(x, y, 0, x, y, rx);
+      const a = (0.6 + r() * 0.4) * (1 - near * 0.35);
+      sg.addColorStop(0, `rgba(250,253,255,${a})`);
+      sg.addColorStop(0.65, `rgba(236,246,255,${a * 0.75})`);
+      sg.addColorStop(1, 'rgba(236,246,255,0)');
+      g.fillStyle = sg;
+      g.save();
+      g.translate(x, y);
+      g.scale(1, ry / rx);
+      g.translate(-x, -y);
+      g.fillRect(x - rx, y - rx, rx * 2, rx * 2);
+      g.restore();
+    }
+    // a bright rim along the top of the sand
+    g.strokeStyle = 'rgba(255,255,255,0.85)';
+    g.lineWidth = 7 * u;
+    g.lineCap = 'round';
+    g.beginPath();
+    for (let x = 0; x <= W; x += 10 * u) {
+      const y = L.groundAt(x) + 3 * u + Math.sin(x / (23 * u)) * 2 * u;
+      x ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+    // sparkle grains
+    for (let i = 0; i < W / (3 * u); i++) {
+      const x = r() * W;
+      const gy = L.groundAt(x);
+      const y = gy + r() ** 1.5 * (H - gy);
+      g.fillStyle = `rgba(255,255,255,${0.5 + r() * 0.5})`;
+      g.fillRect(x, y, 1.4 * u, 1.4 * u);
+    }
+    return { c, W, H, dpr };
+  }
+
+  function makeIcicles(L) {
+    const { W, u } = L;
+    const list = [];
+    let x = between(4, 30) * u;
+    while (x < W) {
+      const big = R() < 0.3;
+      list.push({ x, len: (big ? between(80, 200) : between(22, 80)) * u, w: (big ? between(16, 28) : between(7, 15)) * u, ph: R() * TAU, seg: R(), drip: between(2, 9) });
+      x += (big ? between(40, 90) : between(14, 40)) * u;
+    }
+    list.W = W;
+    return list;
+  }
+
+  function drawIcicle(g, x, y, len, wd, a) {
+    if (len < 2) return;
+    const lg = g.createLinearGradient(x - wd / 2, 0, x + wd / 2, 0);
+    lg.addColorStop(0, `rgba(190,228,250,${0.85 * a})`);
+    lg.addColorStop(0.35, `rgba(250,254,255,${0.95 * a})`);
+    lg.addColorStop(0.6, `rgba(200,236,252,${0.8 * a})`);
+    lg.addColorStop(1, `rgba(140,200,235,${0.85 * a})`);
+    g.fillStyle = lg;
+    g.beginPath();
+    g.moveTo(x - wd / 2, y);
+    // a lumpy taper: a few bulges on the way to the point
+    const n = 5;
+    for (let i = 1; i <= n; i++) {
+      const p = i / n;
+      const ww = wd / 2 * (1 - p) ** 0.9 * (1 + Math.sin(i * 2.3 + x) * 0.12);
+      g.lineTo(x - ww, y + len * p);
+    }
+    for (let i = n; i >= 1; i--) {
+      const p = i / n;
+      const ww = wd / 2 * (1 - p) ** 0.9 * (1 + Math.sin(i * 1.7 + x * 0.3) * 0.12);
+      g.lineTo(x + ww, y + len * p);
+    }
+    g.lineTo(x + wd / 2, y);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = `rgba(120,180,220,${0.45 * a})`;
+    g.lineWidth = 1;
+    g.stroke();
+    // the glint down its length
+    g.strokeStyle = `rgba(255,255,255,${0.9 * a})`;
+    g.lineWidth = Math.max(1, wd * 0.12);
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x - wd * 0.18, y + len * 0.06);
+    g.lineTo(x - wd * 0.05, y + len * 0.7);
+    g.stroke();
+  }
+
+  const api = {
+    get id() {
+      return current.id;
+    },
+    get state() {
+      return current;
+    },
+    K,
+    /** Ease toward the weather's state and move the particles along. */
+    step(dt, wthr, o, L, t, drip, wxState) {
+      lastDt = dt;
+      const { W, H, u } = L;
+      current = reefState(wthr, o.dark);
+      if (!primed) {
+        for (const s of REEF_STATES) K[s] = s === current.id ? 1 : 0;
+        snowGround = current.id === 'extremecold' ? 1 : current.id === 'snow' || current.id === 'nightsnow' ? 0.7 : current.id === 'freezing' ? 0.45 : 0;
+        primed = true;
+      }
+      for (const s of REEF_STATES) K[s] += ((s === current.id ? 1 : 0) - K[s]) * Math.min(1, dt * FADE * 3);
+      const k = w();
+      if (!tiles) {
+        tiles = [causticTile(11), causticTile(23, 14)];
+        tiles[0].id = 'a';
+        tiles[1].id = 'b';
+      }
+      // snow builds up on the sand while it snows or stays frozen, and melts away otherwise
+      const wantSnow = Math.max(K.extremecold, k.snow * 0.75, K.freezing * 0.45, (wxState ? wxState.ice : 0) * 0.3);
+      snowGround += (wantSnow - snowGround) * Math.min(1, dt * (wantSnow > snowGround ? 0.05 : 0.02));
+      const scale = W / (1000 * u);
+      const wind = (wthr && (wthr.gust || wthr.wind * 1.5)) || 10;
+      const slant = clamp(wind / 120, 0, 0.6) * (K.windy > 0.5 ? 1.3 : 1);
+
+      // rain: streaks falling through the water, thinning with depth
+      const rainRate = k.rain * 110 * scale * (1 + K.heavyrain * 0.8);
+      for (let n = Math.floor(rainRate * dt) + (R() < (rainRate * dt) % 1 ? 1 : 0); n > 0; n--) {
+        const z = R();
+        streaks.push({ x: R() * (W + 200 * u) - 100 * u, y: ceilY(L, z) + between(0, 40) * u, z, v: (700 + z * 600) * u, len: (30 + z * 70) * u, a: 0.2 + z * 0.4, life: between(0.4, 1.4) });
+      }
+      for (let i = streaks.length - 1; i >= 0; i--) {
+        const s = streaks[i];
+        s.y += s.v * dt;
+        s.x += s.v * slant * dt;
+        s.v *= 1 - dt * 1.4; // the water slows them
+        s.life -= dt;
+        if (s.life <= 0 || s.y > H) streaks.splice(i, 1);
+      }
+
+      // hail: stones plink through the surface, sink, bounce on the sand and lie there
+      const hailRate = K.hail * 10 * scale;
+      for (let n = Math.floor(hailRate * dt) + (R() < (hailRate * dt) % 1 ? 1 : 0); n > 0; n--) {
+        const z = R();
+        const x = between(0.03, 0.85) * W;
+        const r = (9 + z * 15 + R() * 6) * u;
+        hail.push({ x, y: ceilY(L, z), z, r, vx: between(-20, 20) * u, vy: between(150, 260) * u, rot: R() * TAU, vr: between(-3, 3), shape: hailShape(r, Math.floor(R() * 1e6)), splash: 1, bounced: false });
+      }
+      const shield = L.shield;
+      for (let i = hail.length - 1; i >= 0; i--) {
+        const s = hail[i];
+        s.splash = Math.max(0, s.splash - dt * 2.2);
+        s.vy += (260 * u - s.vy) * Math.min(1, dt * 1.2); // terminal speed in water
+        s.vy += Math.sin(t * 6 + s.rot) * 6 * u * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.rot += s.vr * dt;
+        // off Drip's shell: a bounce and a tink
+        if (shield && !s.bounced && s.z > 0.5 && Math.abs(s.x - shield.x) < shield.w / 2 && s.y > shield.y - s.r && s.y < shield.y + 30 * u) {
+          s.bounced = true;
+          s.vy = -s.vy * 0.45;
+          s.vx = Math.sign(s.x - shield.x || 1) * between(120, 220) * u;
+          s.vr *= 3;
+          glints.push({ x: s.x, y: shield.y, a: 1, r: 18 * u, life: 0.35, t: 0 });
+          tink = 1;
+        }
+        const floor = L.groundAt(s.x) + (6 + s.z * 70) * u;
+        if (s.y > floor) {
+          s.y = floor;
+          if (Math.abs(s.vy) > 60 * u) {
+            s.vy = -s.vy * 0.3;
+            s.vx *= 0.5;
+          } else {
+            hail.splice(i, 1);
+            if (lying.length > 70) lying.shift();
+            lying.push({ ...s, life: between(30, 60) });
+          }
+        }
+        if (s.x < -50 * u || s.x > W + 50 * u) hail.splice(i, 1);
+      }
+      for (let i = lying.length - 1; i >= 0; i--) {
+        lying[i].life -= dt * (K.hail > 0.5 ? 0.3 : 1.5);
+        if (lying[i].life <= 0) lying.splice(i, 1);
+      }
+
+      // snow: flakes drifting down like marine snow, swaying in the current
+      const snowRate = k.snow * 34 * scale;
+      for (let n = Math.floor(snowRate * dt) + (R() < (snowRate * dt) % 1 ? 1 : 0); n > 0; n--) {
+        const z = R();
+        flakes.push({ x: R() * W, y: ceilY(L, z * 0.6) - 10 * u, z, r: (2 + z * 6) * u, crystal: z > 0.55 && R() < 0.55, rot: R() * TAU, vr: between(-0.8, 0.8), ph: R() * TAU, v: (26 + z * 38) * u });
+      }
+      for (let i = flakes.length - 1; i >= 0; i--) {
+        const f = flakes[i];
+        f.y += f.v * dt;
+        f.x += (Math.sin(t * 0.7 + f.ph) * 14 + wind * 0.4) * u * dt;
+        f.rot += f.vr * dt;
+        if (f.y > L.groundAt(f.x) + f.z * 120 * u || f.x > W + 20 * u) flakes.splice(i, 1);
+      }
+
+      // the deep cold: ice crystals hanging in the water, glinting
+      if (K.extremecold > 0.05 && crystals.length < 40 * scale) crystals.push({ x: R() * W, y: between(0.12, 0.7) * H, z: R(), ph: R() * TAU, r: between(8, 18) * u });
+      if (K.extremecold < 0.05) crystals.length = 0;
+      for (const c of crystals) {
+        c.y += Math.sin(t * 0.4 + c.ph) * 3 * u * dt;
+        c.x += Math.cos(t * 0.3 + c.ph) * 3 * u * dt;
+      }
+
+      // wind: the current streaming past in long bright streaks
+      const curRate = K.windy * 16 * scale;
+      for (let n = Math.floor(curRate * dt) + (R() < (curRate * dt) % 1 ? 1 : 0); n > 0; n--) {
+        currentLines.push({ x: between(-400, 0.6 * W / u) * u, y: between(0.12, 0.8) * H, len: between(220, 620) * u, v: between(420, 700) * u, a: between(0.35, 0.75), curve: between(-0.12, 0.08), w: between(2, 6) * u, ph: R() * TAU });
+      }
+      for (let i = currentLines.length - 1; i >= 0; i--) {
+        const c = currentLines[i];
+        c.x += c.v * dt;
+        if (c.x - c.len > W) currentLines.splice(i, 1);
+      }
+
+      // smoke: soot specks drifting
+      if (K.smoke > 0.05 && soot.length < 140 * scale) soot.push({ x: R() * W, y: R() * H * 0.85, z: R(), ph: R() * TAU, v: between(4, 16) * u });
+      if (K.smoke < 0.05) soot.length = 0;
+      for (const p of soot) {
+        p.x += (p.v + wind * 0.3 * u) * dt;
+        p.y += Math.sin(t * 0.5 + p.ph) * 4 * u * dt + 3 * u * dt;
+        if (p.x > W) p.x = 0;
+        if (p.y > H * 0.9) p.y = 0;
+      }
+
+      // sparkles in the sun, crowding around Drip
+      const glintRate = k.sun * 18;
+      for (let n = Math.floor(glintRate * dt) + (R() < (glintRate * dt) % 1 ? 1 : 0); n > 0; n--) {
+        const nearDrip = drip && drip.visible && R() < 0.6;
+        const x = nearDrip ? drip.x + between(-200, 200) * u : R() * W;
+        const y = nearDrip ? drip.y - between(30, 340) * u : between(0.06, 0.5) * H;
+        glints.push({ x, y, a: 0, r: between(8, 22) * u, life: between(0.6, 1.4), t: 0 });
+      }
+      for (let i = glints.length - 1; i >= 0; i--) {
+        const s = glints[i];
+        s.t += dt;
+        if (s.t > s.life) glints.splice(i, 1);
+      }
+
+      // icicles drip now and then
+      const iceK = Math.max(K.freezing, K.extremecold) * (wxState ? clamp(wxState.ice * 1.5) : 1);
+      if (iceK > 0.3 && icicles) {
+        for (const ic of icicles) {
+          ic.drip -= dt;
+          if (ic.drip <= 0) {
+            ic.drip = between(3, 12);
+            if (ic.len > 40 * u) drips.push({ x: ic.x, y: ic.y0 + ic.len * iceK, vy: 0, a: 1 });
+          }
+        }
+      }
+      for (let i = drips.length - 1; i >= 0; i--) {
+        const d = drips[i];
+        d.vy += 300 * u * dt;
+        d.vy *= 1 - dt * 2;
+        d.y += d.vy * dt;
+        d.a -= dt * 0.5;
+        if (d.a <= 0) drips.splice(i, 1);
+      }
+
+      // the lantern fish: swims slowly near Drip in the fog
+      if (K.fog > 0.05) {
+        if (!lantern) lantern = { x: (drip && drip.visible ? drip.x : W * 0.5) - 420 * u, y: H * 0.62, dir: 1, ph: 0 };
+        const home = (drip && drip.visible ? drip.x : W * 0.5) - 260 * u;
+        lantern.ph += dt;
+        lantern.x += ((home + Math.sin(lantern.ph * 0.2) * 120 * u) - lantern.x) * Math.min(1, dt * 0.4);
+        lantern.y = H * 0.6 + Math.sin(lantern.ph * 0.7) * 20 * u;
+        lantern.dir = Math.cos(lantern.ph * 0.2) >= 0 ? 1 : -1;
+      } else lantern = null;
+
+      tink = Math.max(0, tink - dt * 3);
+      void o;
+      return { snowGround, tink };
+    },
+
+    get snowGround() {
+      return snowGround;
+    },
+    /** 1 just after a hailstone bounced off Drip's shell. */
+    get tink() {
+      return tink;
+    },
+
+    /** Just under the surface: the sun's hotspot, a cloud's shadow, the moon, the churn. */
+    sky(g, L, t, o) {
+      const { W, H, u } = L;
+      const k = w();
+      const sunX = (L.light ? L.light.sunX : 0.4) * W;
+      g.save();
+      // ---- the sun: a white-hot hotspot breaking through the ripples ----
+      if (k.sun > 0.02 && o.dark < 0.9) {
+        const a = k.sun * (1 - o.dark);
+        const gold = K.hot;
+        const col = gold > 0.3 ? '255,236,170' : '255,252,235';
+        g.globalCompositeOperation = 'lighter';
+        const r0 = (190 - K.uv * 30) * u;
+        const hg = g.createRadialGradient(sunX, L.surfaceY, 0, sunX, L.surfaceY, r0);
+        hg.addColorStop(0, `rgba(${col},${0.7 * a})`);
+        hg.addColorStop(0.18, `rgba(${col},${0.38 * a})`);
+        hg.addColorStop(0.5, `rgba(${col},${0.16 * a})`);
+        hg.addColorStop(1, `rgba(${col},0)`);
+        g.fillStyle = hg;
+        g.fillRect(sunX - r0, 0, r0 * 2, r0 + L.surfaceY);
+        // the hotspot breaks up in the ripples: bright shards dancing around it
+        for (let i = 0; i < 34; i++) {
+          const ang = i * 2.39996;
+          const rr = Math.sqrt(i / 34) * 170 * u;
+          const x = sunX + Math.cos(ang + t * 0.15) * rr * 1.6;
+          const y = L.surfaceY + 8 * u + Math.abs(Math.sin(ang)) * rr * 0.22;
+          const tw = 0.5 + 0.5 * Math.sin(t * 3 + i * 1.3);
+          g.fillStyle = `rgba(255,255,255,${0.55 * a * tw * (1 - rr / (180 * u))})`;
+          g.beginPath();
+          g.ellipse(x, y, (6 + tw * 8) * u, (1.5 + tw) * u, 0, 0, TAU);
+          g.fill();
+        }
+      }
+      // ---- the moon in its window: a silver shimmer through the surface ----
+      if (k.night > 0.02 && o.dark > 0.3) {
+        // the moon's phase sets how bright it is; below the horizon there's only the glow
+        const lm = L.light || {};
+        const a = k.night * smoothstep(0.3, 0.9, o.dark) * (0.35 + 0.65 * (lm.moonLit ?? 0.7)) * (0.55 + 0.45 * (lm.moonUp ?? 1));
+        const mx = W * (lm.moonX ?? 0.47);
+        const my = L.surfaceY + 34 * u;
+        g.globalCompositeOperation = 'lighter';
+        // Snell's window: a soft bright ellipse of sky
+        const wg = g.createRadialGradient(mx, my, 0, mx, my, 420 * u);
+        wg.addColorStop(0, `rgba(150,180,240,${0.28 * a})`);
+        wg.addColorStop(0.55, `rgba(90,120,200,${0.12 * a})`);
+        wg.addColorStop(1, 'rgba(90,120,200,0)');
+        g.fillStyle = wg;
+        g.save();
+        g.translate(mx, my);
+        g.scale(1, 0.3);
+        g.translate(-mx, -my);
+        g.fillRect(mx - 420 * u, my - 420 * u, 840 * u, 840 * u);
+        g.restore();
+        // the moon, broken into wobbling slices by the ripples
+        const mr = 30 * u;
+        for (let i = -6; i <= 6; i++) {
+          const yy = my + i * mr * 0.16;
+          const half = Math.sqrt(Math.max(0, 1 - (i / 6.5) ** 2)) * mr * 1.2;
+          const off = Math.sin(t * 1.6 + i * 0.9) * 7 * u + Math.sin(t * 0.7 + i * 2.1) * 4 * u;
+          g.fillStyle = `rgba(235,242,255,${0.9 * a})`;
+          g.beginPath();
+          g.ellipse(mx + off, yy, half, mr * 0.075, 0, 0, TAU);
+          g.fill();
+        }
+        const halo = g.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 4);
+        halo.addColorStop(0, `rgba(220,232,255,${0.5 * a})`);
+        halo.addColorStop(1, 'rgba(220,232,255,0)');
+        g.fillStyle = halo;
+        g.fillRect(mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
+        // rings spreading out from it on the surface
+        g.lineWidth = 1.6 * u;
+        for (let i = 0; i < 4; i++) {
+          const p = (t * 0.12 + i / 4) % 1;
+          g.strokeStyle = `rgba(200,215,255,${0.35 * a * (1 - p)})`;
+          g.beginPath();
+          g.ellipse(mx, my, (60 + p * 360) * u, (10 + p * 50) * u, 0, 0, TAU);
+          g.stroke();
+        }
+      }
+      // ---- a cloud's shadow drifting over the surface ----
+      if (K.cloudy > 0.02 || K.smoke > 0.02) {
+        const a = Math.max(K.cloudy, K.smoke * 0.6);
+        g.globalCompositeOperation = 'multiply';
+        for (let i = 0; i < 3; i++) {
+          const cx = ((t * 9 * u + i * W * 0.43) % (W + 900 * u)) - 450 * u;
+          const cy = L.surfaceY + (26 + i * 10) * u;
+          const rx = (260 + i * 80) * u;
+          const cg = g.createRadialGradient(cx, cy, 0, cx, cy, rx);
+          cg.addColorStop(0, `rgba(30,42,60,${0.85 * a})`);
+          cg.addColorStop(0.6, `rgba(60,78,100,${0.45 * a})`);
+          cg.addColorStop(1, 'rgba(110,130,150,0)');
+          g.fillStyle = cg;
+          g.save();
+          g.translate(cx, cy);
+          g.scale(1, 0.16);
+          g.translate(-cx, -cy);
+          g.fillRect(cx - rx, cy - rx, rx * 2, rx * 2);
+          g.restore();
+        }
+      }
+      g.restore();
+    },
+
+    /** In the water, behind the rocks: god rays from the sun or the moon. */
+    rays(g, L, t, o) {
+      const { W, H, u } = L;
+      const k = w();
+      const sunA = k.sun * (1 - o.dark);
+      const moonA = k.night * smoothstep(0.3, 0.9, o.dark);
+      if (sunA < 0.02 && moonA < 0.02) return;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      const draw = (sx, a, col, n, spread, len) => {
+        for (let i = 0; i < n; i++) {
+          const f = (i + 0.5) / n - 0.5;
+          const ang = f * spread + Math.sin(t * 0.13 + i * 1.7) * 0.03;
+          const wd = (16 + ((i * 53) % 7) * 9) * u;
+          const flick = 0.55 + 0.45 * Math.sin(t * 0.6 + i * 2.3) * Math.sin(t * 0.23 + i);
+          const ex = sx + Math.sin(ang) * len;
+          const ey = L.surfaceY + Math.cos(ang) * len;
+          const rg = g.createLinearGradient(sx, L.surfaceY, ex, ey);
+          rg.addColorStop(0, `rgba(${col},${0.42 * a * flick})`);
+          rg.addColorStop(0.45, `rgba(${col},${0.18 * a * flick})`);
+          rg.addColorStop(1, `rgba(${col},0)`);
+          g.fillStyle = rg;
+          const px = Math.cos(ang);
+          const py = -Math.sin(ang);
+          g.beginPath();
+          g.moveTo(sx - px * wd * 0.2, L.surfaceY - py * wd * 0.2);
+          g.lineTo(sx + px * wd * 0.2, L.surfaceY + py * wd * 0.2);
+          g.lineTo(ex + px * wd * 1.6, ey + py * wd * 1.6);
+          g.lineTo(ex - px * wd * 1.6, ey - py * wd * 1.6);
+          g.closePath();
+          g.fill();
+        }
+      };
+      if (sunA > 0.02) {
+        const sx = (L.light ? L.light.sunX : 0.4) * W;
+        const col = K.hot > 0.3 ? '255,226,150' : K.smoke > 0.3 ? '255,170,90' : '235,250,255';
+        draw(sx, sunA * (0.85 + K.uv * 0.3) * (1 - K.hot * 0.3), col, 13, 1.5, H * 0.95);
+        // UV: hard rainbow-edged flare across the water
+        if (K.uv > 0.05) {
+          const cx = W * 0.5;
+          const cy = H * 0.45;
+          for (let i = 1; i <= 5; i++) {
+            const p = i / 5;
+            const fx = sx + (cx - sx) * p * 1.6;
+            const fy = L.surfaceY + (cy - L.surfaceY) * p * 1.6;
+            const fr = (14 + i * 9) * u;
+            const hue = ['255,120,220', '150,160,255', '120,230,255', '170,255,170', '255,230,130'][i - 1];
+            const fg = g.createRadialGradient(fx, fy, fr * 0.4, fx, fy, fr);
+            fg.addColorStop(0, `rgba(${hue},0)`);
+            fg.addColorStop(0.8, `rgba(${hue},${0.12 * K.uv})`);
+            fg.addColorStop(1, `rgba(${hue},0)`);
+            g.fillStyle = fg;
+            g.beginPath();
+            g.arc(fx, fy, fr, 0, TAU);
+            g.fill();
+          }
+        }
+      }
+      if (moonA > 0.02) draw(W * ((L.light && L.light.moonX) ?? 0.47), moonA * 0.8 * (0.35 + 0.65 * ((L.light && L.light.moonLit) ?? 0.7)), '190,210,255', 9, 0.9, H * 0.85);
+      g.restore();
+    },
+
+    /** On the sand, behind Drip: caustics, snow, hail lying, the lantern fish. */
+    ground(g, L, t, o, drip) {
+      const { W, H, u } = L;
+      const k = w();
+      // ---- caustics: a bright net of light rippling over the sand ----
+      const sunA = k.sun * (1 - o.dark);
+      const moonA = k.night * smoothstep(0.3, 0.9, o.dark) * 0.6;
+      const ca = Math.max(sunA * (1 + K.uv * 0.5), moonA) * (1 - snowGround * 0.4);
+      if (ca > 0.02 && tiles) {
+        g.save();
+        g.beginPath();
+        g.moveTo(0, H);
+        for (let x = 0; x <= W; x += 16 * u) g.lineTo(x, L.groundAt(x) + 2 * u);
+        g.lineTo(W, H);
+        g.clip();
+        g.globalCompositeOperation = 'lighter';
+        const col = moonA > sunA ? [190, 210, 255] : K.hot > 0.3 ? [255, 215, 120] : [255, 240, 180];
+        const gy0 = L.ground - 30 * u;
+        // a few bands from far (small, faint) to near (big, bright), two layers drifting
+        const bands = 6;
+        for (let b = 0; b < bands; b++) {
+          const y0 = gy0 + ((H - gy0) * b) / bands;
+          const y1 = gy0 + ((H - gy0) * (b + 1)) / bands;
+          const s = (0.55 + b * 0.22) * u * 1.4;
+          for (let l = 0; l < 2; l++) {
+            const tile = tinted(tiles[l], col);
+            const pat = g.createPattern(tile, 'repeat');
+            const dx = (l ? -1 : 1) * t * 14 * u + b * 37;
+            const dy = t * (l ? 6 : -4) * u;
+            pat.setTransform(new DOMMatrix([s, 0, 0, s * 0.42, dx, y0 + dy]));
+            g.fillStyle = pat;
+            g.globalAlpha = ca * (0.18 + b * 0.05) * (l ? 0.8 : 1);
+            g.fillRect(0, y0, W, y1 - y0 + 1);
+          }
+        }
+        g.globalAlpha = 1;
+        g.restore();
+        // a bright pool of sun around Drip's spot
+        if (drip && drip.visible && sunA > 0.05) {
+          g.save();
+          g.globalCompositeOperation = 'lighter';
+          const px = drip.x;
+          const py = drip.y + 10 * u;
+          const pr = 300 * u;
+          const pg = g.createRadialGradient(px, py, 0, px, py, pr);
+          pg.addColorStop(0, `rgba(${col.join(',')},${0.22 * sunA})`);
+          pg.addColorStop(1, `rgba(${col.join(',')},0)`);
+          g.translate(px, py);
+          g.scale(1, 0.3);
+          g.translate(-px, -py);
+          g.fillStyle = pg;
+          g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+          g.restore();
+        }
+      }
+      // ---- snow lying on the sand ----
+      if (snowGround > 0.02) {
+        if (!groundTex || groundTex.W !== W || groundTex.H !== H || groundTex.dpr !== L.dpr) groundTex = paintGroundSnow(L);
+        g.save();
+        g.globalAlpha = smoothstep(0, 1, snowGround) * (1 - o.dark * 0.45);
+        g.drawImage(groundTex.c, 0, 0, W, H);
+        g.restore();
+      }
+      // ---- a cloud's shadow sliding over the sand ----
+      if (K.cloudy > 0.02) {
+        g.save();
+        g.globalCompositeOperation = 'multiply';
+        const cx = ((t * 14 * u) % (W + 1200 * u)) - 600 * u;
+        const cy = L.ground + 70 * u;
+        const rx = 520 * u;
+        const cg = g.createRadialGradient(cx, cy, 0, cx, cy, rx);
+        cg.addColorStop(0, `rgba(90,110,135,${0.45 * K.cloudy})`);
+        cg.addColorStop(1, 'rgba(150,170,190,0)');
+        g.translate(cx, cy);
+        g.scale(1, 0.22);
+        g.translate(-cx, -cy);
+        g.fillStyle = cg;
+        g.fillRect(cx - rx, cy - rx, rx * 2, rx * 2);
+        g.restore();
+      }
+      // ---- hailstones lying on the sand ----
+      for (const s of lying) {
+        g.save();
+        g.globalAlpha = Math.min(1, s.life / 4);
+        drawHail(g, s, u);
+        g.restore();
+      }
+      // ---- the lantern fish, its lure glowing in the murk ----
+      if (lantern) this.lanternFish(g, L, t, K.fog);
+    },
+
+    lanternFish(g, L, t, a) {
+      const { u } = L;
+      const f = lantern;
+      const s = 1.15 * u;
+      g.save();
+      g.translate(f.x, f.y);
+      g.scale(f.dir * s, s);
+      g.globalAlpha = a;
+      // the body: round, golden, with a toothy grin
+      const bg = g.createRadialGradient(-10, -14, 4, 0, 0, 46);
+      bg.addColorStop(0, '#ffd77a');
+      bg.addColorStop(1, '#e89a2c');
+      g.fillStyle = bg;
+      g.beginPath();
+      g.ellipse(0, 0, 46, 36, 0, 0, TAU);
+      g.fill();
+      // tail, beating
+      const beat = Math.sin(t * 5) * 6;
+      g.fillStyle = '#e8902a';
+      g.beginPath();
+      g.moveTo(-40, 0);
+      g.lineTo(-72, -20 + beat);
+      g.lineTo(-66, 0);
+      g.lineTo(-72, 20 + beat);
+      g.closePath();
+      g.fill();
+      // fins
+      g.fillStyle = '#f0a83a';
+      g.beginPath();
+      g.ellipse(-4, 20, 14, 7, 0.5 + Math.sin(t * 4) * 0.2, 0, TAU);
+      g.fill();
+      // eye
+      g.fillStyle = '#fff';
+      g.beginPath();
+      g.arc(20, -10, 11, 0, TAU);
+      g.fill();
+      g.fillStyle = '#1b2233';
+      g.beginPath();
+      g.arc(23, -9, 6.5, 0, TAU);
+      g.fill();
+      g.fillStyle = '#fff';
+      g.beginPath();
+      g.arc(25, -12, 2.2, 0, TAU);
+      g.fill();
+      // smile
+      g.strokeStyle = '#7a3a10';
+      g.lineWidth = 3;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.arc(30, 8, 12, 0.1 * Math.PI, 0.6 * Math.PI);
+      g.stroke();
+      // the lure on its stalk
+      const lx = 58 + Math.sin(t * 1.3) * 4;
+      const ly = -58 + Math.cos(t * 1.1) * 4;
+      g.strokeStyle = '#d0852a';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(8, -32);
+      g.quadraticCurveTo(30, -76, lx, ly);
+      g.stroke();
+      g.fillStyle = '#fff6c8';
+      g.beginPath();
+      g.arc(lx, ly, 6, 0, TAU);
+      g.fill();
+      g.restore();
+      f.lure = { x: f.x + f.dir * lx * s, y: f.y + ly * s };
+    },
+
+    /** Over Drip: rain streaks, hail falling, snowflakes, current, crystals, icicles, sparkles. */
+    front(g, L, t, o, wxState, iceEdge) {
+      const { W, H, u } = L;
+      const dt = lastDt;
+      const k = w();
+      const night = o.dark;
+      g.save();
+      // ---- heavy rain and wind: the surface churns (in front, it fills the top of the view) ----
+      const churn = Math.max(K.heavyrain, K.windy * 0.8, K.storm * 0.5);
+      if (churn > 0.02) {
+        g.globalCompositeOperation = 'source-over';
+        const big = 1 + K.heavyrain * 1.3;
+        const base = L.surfaceY + (22 + K.heavyrain * 40) * u;
+        const crest = (x, ph, amp) => base + Math.sin(x / (120 * u) + t * 2.2 + ph) * amp * big * u + Math.sin(x / (47 * u) - t * 3.1 + ph * 2) * amp * big * 0.45 * u;
+        // the dark rough water above the crests
+        const dg = g.createLinearGradient(0, 0, 0, base + 20 * u);
+        dg.addColorStop(0, `rgba(30,45,65,${(0.55 + K.heavyrain * 0.35) * churn})`);
+        dg.addColorStop(1, `rgba(60,90,125,${(0.25 + K.heavyrain * 0.3) * churn})`);
+        g.fillStyle = dg;
+        g.beginPath();
+        g.moveTo(0, 0);
+        for (let x = 0; x <= W; x += 12 * u) g.lineTo(x, crest(x, 0, 10));
+        g.lineTo(W, 0);
+        g.fill();
+        // foaming white crests, two rows
+        g.lineCap = 'round';
+        for (let row = 0; row < 2; row++) {
+          g.strokeStyle = `rgba(245,252,255,${(0.75 - row * 0.3) * churn})`;
+          g.lineWidth = (4 - row * 1.5) * u;
+          g.beginPath();
+          for (let x = 0; x <= W; x += 10 * u) {
+            const y = crest(x, row * 1.7, 10 - row * 3) + row * 14 * u;
+            x ? g.lineTo(x, y) : g.moveTo(x, y);
+          }
+          g.stroke();
+        }
+        // spray and foam flecks under the crests
+        for (let i = 0; i < W / (14 * u); i++) {
+          const x = (i * 14 * u + Math.sin(i * 7.1) * 10 * u + t * 30 * u * (K.windy > 0.3 ? 1 : 0.2)) % W;
+          const y = crest(x, 0, 10) + (Math.sin(i * 3.3 + t * 2) * (16 + K.heavyrain * 26)) * u;
+          g.fillStyle = `rgba(255,255,255,${0.6 * churn * Math.abs(Math.sin(i + t * 1.5))})`;
+          g.beginPath();
+          g.arc(x, y, (1.2 + (i % 3)) * u, 0, TAU);
+          g.fill();
+        }
+      }
+      g.globalCompositeOperation = 'source-over';
+      // ---- rain streaks ----
+      if (streaks.length) {
+        g.lineCap = 'round';
+        const wind = 0;
+        void wind;
+        for (const s of streaks) {
+          const a = s.a * Math.min(1, s.life * 3) * (1 - night * 0.1);
+          const dx = (s.v * 0.0006 + 0.08) * s.len * (K.windy > 0.3 ? 2 : 1);
+          g.strokeStyle = `rgba(225,240,255,${a})`;
+          g.lineWidth = (0.8 + s.z * 1.4) * u;
+          g.beginPath();
+          g.moveTo(s.x, s.y);
+          g.lineTo(s.x + dx * 0.2, s.y + s.len);
+          g.stroke();
+        }
+      }
+      // ---- hail ----
+      for (const s of hail) {
+        if (s.splash > 0) {
+          const y0 = ceilY(L, s.z);
+          g.strokeStyle = `rgba(255,255,255,${0.7 * s.splash})`;
+          g.lineWidth = 1.6 * u;
+          const rr = (1 - s.splash) * 40 * u + 6 * u;
+          g.beginPath();
+          g.ellipse(s.x, y0, rr, rr * 0.25, 0, 0, TAU);
+          g.stroke();
+        }
+        // a trail of fizz behind it
+        g.fillStyle = 'rgba(240,250,255,0.5)';
+        for (let j = 1; j < 4; j++) {
+          g.beginPath();
+          g.arc(s.x + Math.sin(t * 8 + j) * 2 * u, s.y - j * s.r * 1.1, s.r * (0.25 - j * 0.05), 0, TAU);
+          g.fill();
+        }
+        drawHail(g, s, u);
+      }
+      // ---- snowflakes ----
+      for (const f of flakes) {
+        const a = (0.55 + f.z * 0.4) * (1 - night * 0.25);
+        if (f.crystal) flake(g, f.x, f.y, f.r * 1.5, f.rot, a);
+        else {
+          const sg = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r);
+          sg.addColorStop(0, `rgba(255,255,255,${a})`);
+          sg.addColorStop(0.5, `rgba(255,255,255,${a * 0.7})`);
+          sg.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = sg;
+          g.beginPath();
+          g.arc(f.x, f.y, f.r, 0, TAU);
+          g.fill();
+        }
+      }
+      // ---- ice crystals hanging in the deep cold ----
+      for (const c of crystals) {
+        const tw = 0.5 + 0.5 * Math.sin(t * 2 + c.ph);
+        const a = K.extremecold * (0.45 + 0.5 * tw);
+        g.save();
+        g.translate(c.x, c.y);
+        g.rotate(Math.sin(t * 0.5 + c.ph) * 0.4);
+        g.fillStyle = `rgba(220,245,255,${a * 0.7})`;
+        g.strokeStyle = `rgba(255,255,255,${a})`;
+        g.lineWidth = 1.2 * u;
+        g.beginPath();
+        g.moveTo(0, -c.r * 1.5);
+        g.lineTo(c.r * 0.6, 0);
+        g.lineTo(0, c.r * 1.5);
+        g.lineTo(-c.r * 0.6, 0);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.restore();
+        if (tw > 0.92) twinkle(g, c.x, c.y - c.r * 1.4, c.r * 1.4, (tw - 0.92) * 10 * K.extremecold);
+      }
+      // ---- icicles under the ice ----
+      const iceK = Math.max(K.freezing, K.extremecold) * (wxState ? clamp(wxState.ice * 1.4) : 1);
+      if (iceK > 0.03 && iceEdge) {
+        if (!icicles || icicles.W !== W) icicles = makeIcicles(L);
+        const grow = smoothstep(0, 1, iceK);
+        // the cooler's close-up is small: keep the icicles up out of Drip's face
+        const longer = (1 + K.extremecold * 1.1) * (L.compact ? 0.4 : 1);
+        // in the deep cold a thick, snowy shelf of ice hangs under the surface
+        const shelf = K.extremecold * grow;
+        if (shelf > 0.02) {
+          const sg = g.createLinearGradient(0, 0, 0, iceEdge(W * 0.5) + 30 * u);
+          sg.addColorStop(0, `rgba(255,255,255,${0.95 * shelf})`);
+          sg.addColorStop(0.7, `rgba(240,248,255,${0.92 * shelf})`);
+          sg.addColorStop(1, `rgba(200,230,250,${0.85 * shelf})`);
+          g.fillStyle = sg;
+          g.beginPath();
+          g.moveTo(0, 0);
+          for (let x = 0; x <= W + 10 * u; x += 10 * u) {
+            const lump = Math.abs(Math.sin(x / (70 * u))) * 16 * u + Math.max(0, Math.sin(x / (260 * u) + 1.3)) * 46 * u + Math.sin(x / (23 * u)) * 4 * u;
+            g.lineTo(x, iceEdge(x) + 4 * u + lump * shelf);
+          }
+          g.lineTo(W, 0);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = `rgba(150,195,230,${0.8 * shelf})`;
+          g.lineWidth = 3 * u;
+          g.stroke();
+          // snow texture: soft lumps and glints on the shelf
+          for (let i = 0; i < W / (12 * u); i++) {
+            const x = (i * 12 * u + Math.sin(i * 7.3) * 8 * u) % W;
+            const y = iceEdge(x) - Math.abs(Math.sin(i * 3.1)) * 30 * u;
+            g.fillStyle = `rgba(${i % 3 ? '255,255,255' : '205,228,245'},${0.8 * shelf})`;
+            g.beginPath();
+            g.arc(x, y, (4 + (i % 4) * 3) * u, 0, TAU);
+            g.fill();
+          }
+        }
+        for (const ic of icicles) {
+          const y = iceEdge(ic.x) - 4 * u;
+          ic.y0 = y;
+          const len = ic.len * grow * longer * (0.9 + 0.1 * Math.sin(ic.ph));
+          drawIcicle(g, ic.x, y + (shelf > 0.02 ? 12 * u * shelf : 0), len, ic.w * (0.7 + 0.3 * grow) * (1 + K.extremecold * 0.9), (1 - night * 0.35));
+        }
+        // the pipe's horn freezes: frost on the brass and an icicle hanging off its lip
+        if (L.mouth && K.extremecold > 0.05) {
+          const m = L.mouth;
+          const a = K.extremecold * grow;
+          g.fillStyle = `rgba(240,250,255,${0.7 * a})`;
+          g.beginPath();
+          g.ellipse(m.x + 10 * u, m.y - 40 * u, 42 * u, 12 * u, 0, 0, TAU);
+          g.fill();
+          drawIcicle(g, m.x + 6 * u, m.y + 30 * u, 150 * u * a, 26 * u, a);
+          drawIcicle(g, m.x + 34 * u, m.y + 36 * u, 80 * u * a, 16 * u, a);
+        }
+        g.fillStyle = 'rgba(220,245,255,0.85)';
+        for (const d of drips) {
+          g.globalAlpha = d.a;
+          g.beginPath();
+          g.ellipse(d.x, d.y, 2.4 * u, 3.6 * u, 0, 0, TAU);
+          g.fill();
+        }
+        g.globalAlpha = 1;
+      }
+      // ---- the wind's current streaming past ----
+      if (currentLines.length) {
+        g.lineCap = 'round';
+        for (const c of currentLines) {
+          const x0 = c.x - c.len;
+          const lg = g.createLinearGradient(x0, 0, c.x, 0);
+          lg.addColorStop(0, 'rgba(255,255,255,0)');
+          lg.addColorStop(0.7, `rgba(240,250,255,${c.a * K.windy})`);
+          lg.addColorStop(1, 'rgba(255,255,255,0)');
+          g.strokeStyle = lg;
+          g.lineWidth = c.w;
+          g.beginPath();
+          for (let i = 0; i <= 10; i++) {
+            const x = x0 + (c.len * i) / 10;
+            const y = c.y + Math.sin(x / (160 * u) + c.ph) * 18 * u + c.curve * (x - x0);
+            i ? g.lineTo(x, y) : g.moveTo(x, y);
+          }
+          g.stroke();
+        }
+      }
+      // ---- smoke specks ----
+      if (soot.length) {
+        for (const p of soot) {
+          g.fillStyle = `rgba(70,40,20,${(0.18 + p.z * 0.3) * K.smoke})`;
+          g.beginPath();
+          g.arc(p.x, p.y, (0.8 + p.z * 2.2) * u, 0, TAU);
+          g.fill();
+        }
+      }
+      // ---- heat shimmer: wobbling bands of light rising ----
+      if (K.hot > 0.02) {
+        g.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 8; i++) {
+          const y = H - (((t * 40 * u) + i * H / 8) % H);
+          g.strokeStyle = `rgba(255,230,160,${0.05 * K.hot})`;
+          g.lineWidth = 10 * u;
+          g.beginPath();
+          for (let x = 0; x <= W; x += 24 * u) {
+            const yy = y + Math.sin(x / (60 * u) + t * 3 + i) * 5 * u;
+            x ? g.lineTo(x, yy) : g.moveTo(x, yy);
+          }
+          g.stroke();
+        }
+        g.globalCompositeOperation = 'source-over';
+      }
+      // ---- sparkles ----
+      g.globalCompositeOperation = 'lighter';
+      for (const s of glints) {
+        const p = s.t / s.life;
+        const a = Math.sin(p * Math.PI) * (s.a === 1 ? 1 : 0.9);
+        twinkle(g, s.x, s.y, s.r * (0.6 + 0.4 * Math.sin(p * Math.PI)), a, K.hot > 0.3 ? '255,240,190' : '255,255,255');
+      }
+      g.restore();
+      void dt;
+    },
+
+    /** After the grade: what glows through fog, smoke and the night. */
+    post(g, L, t, o) {
+      const { W, H, u } = L;
+      g.save();
+      // smoke: an orange-brown haze, thicker with distance, and a dim red sun
+      if (K.smoke > 0.02) {
+        const a = K.smoke;
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = `rgba(230,150,90,${0.55 * a})`;
+        g.fillRect(0, 0, W, H);
+        g.globalCompositeOperation = 'source-over';
+        const hg = g.createLinearGradient(0, 0, 0, H);
+        hg.addColorStop(0, `rgba(205,120,60,${0.5 * a})`);
+        hg.addColorStop(0.55, `rgba(185,110,60,${0.32 * a})`);
+        hg.addColorStop(1, `rgba(150,90,50,${0.18 * a})`);
+        g.fillStyle = hg;
+        g.fillRect(0, 0, W, H);
+        const sx = (L.light ? L.light.sunX : 0.4) * W;
+        const sg = g.createRadialGradient(sx, L.surfaceY + 30 * u, 0, sx, L.surfaceY + 30 * u, 70 * u);
+        sg.addColorStop(0, `rgba(255,190,120,${0.8 * a * (1 - o.dark)})`);
+        sg.addColorStop(0.45, `rgba(255,150,80,${0.4 * a * (1 - o.dark)})`);
+        sg.addColorStop(1, 'rgba(255,150,80,0)');
+        g.fillStyle = sg;
+        g.fillRect(sx - 70 * u, 0, 140 * u, 140 * u);
+      }
+      // hot: everything warms to gold
+      if (K.hot > 0.02) {
+        g.globalCompositeOperation = 'soft-light';
+        g.fillStyle = `rgba(255,190,80,${0.45 * K.hot})`;
+        g.fillRect(0, 0, W, H);
+        g.globalCompositeOperation = 'source-over';
+        const tg = g.createLinearGradient(0, 0, 0, H);
+        tg.addColorStop(0, `rgba(255,220,130,${0.22 * K.hot})`);
+        tg.addColorStop(1, `rgba(255,200,110,${0.05 * K.hot})`);
+        g.fillStyle = tg;
+        g.fillRect(0, 0, W, H);
+      }
+      // high UV: harsh, bright and a little bleached
+      if (K.uv > 0.02) {
+        g.globalCompositeOperation = 'screen';
+        g.fillStyle = `rgba(120,170,210,${0.07 * K.uv})`;
+        g.fillRect(0, 0, W, H);
+      }
+      // a downpour: dark, heavy water
+      if (K.heavyrain > 0.02) {
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = `rgba(95,115,150,${0.5 * K.heavyrain})`;
+        g.fillRect(0, 0, W, H);
+      }
+      // cloudy: flat, grey-blue and a little dim
+      if (K.cloudy > 0.02) {
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = `rgba(120,150,190,${0.45 * K.cloudy})`;
+        g.fillRect(0, 0, W, H);
+      }
+      // the lantern fish's light, cutting through the fog
+      if (lantern && lantern.lure) {
+        g.globalCompositeOperation = 'lighter';
+        const { x, y } = lantern.lure;
+        const fl = 0.85 + 0.15 * Math.sin(t * 5) * Math.sin(t * 2.3);
+        const lg = g.createRadialGradient(x, y, 0, x, y, 160 * u);
+        lg.addColorStop(0, `rgba(255,240,170,${0.9 * K.fog * fl})`);
+        lg.addColorStop(0.12, `rgba(255,220,130,${0.45 * K.fog * fl})`);
+        lg.addColorStop(1, 'rgba(255,200,110,0)');
+        g.fillStyle = lg;
+        g.fillRect(x - 160 * u, y - 160 * u, 320 * u, 320 * u);
+        // and a warm pool on the sand below it
+        const py = L.groundAt(x) + 30 * u;
+        const pg = g.createRadialGradient(x, py, 0, x, py, 200 * u);
+        pg.addColorStop(0, `rgba(255,220,140,${0.3 * K.fog * fl})`);
+        pg.addColorStop(1, 'rgba(255,220,140,0)');
+        g.save();
+        g.translate(x, py);
+        g.scale(1, 0.25);
+        g.translate(-x, -py);
+        g.fillStyle = pg;
+        g.fillRect(x - 200 * u, py - 200 * u, 400 * u, 400 * u);
+        g.restore();
+      }
+      g.restore();
+    },
+  };
+  return api;
+}

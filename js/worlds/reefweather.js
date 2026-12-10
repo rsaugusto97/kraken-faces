@@ -331,7 +331,9 @@ export function createReefWeather() {
       if (thawFrom && (S.ice < 0.03 || T.ice > S.ice + 0.05)) thawFrom = 0;
       // northern lights: a clear, dark night far enough north
       const lat = Math.abs(opts.lat ?? 0);
-      const wantAurora = lat >= 50 && o.dark > 0.85 && (w ? w.cover < 35 : false) && S.fog < 0.2 ? smoothstep(46, 56, lat) : 0;
+      // the lights only dance when the geomagnetic field is stirred up (NOAA's Kp index)
+      const kp = w && w.kp != null ? w.kp : 0;
+      const wantAurora = lat >= 50 && o.dark > 0.85 && (w ? w.cover < 35 : false) && S.fog < 0.2 ? smoothstep(46, 56, lat) * smoothstep(2.5, 5, kp) : 0;
       aurora = ease(aurora, wantAurora, 0.25, dt);
       if (aurora > 0.5 && !auroraSeen) {
         auroraSeen = true;

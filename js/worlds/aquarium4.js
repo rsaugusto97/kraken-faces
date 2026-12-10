@@ -6,8 +6,10 @@
 // kelp, spires, all soft and fogged), blurred coral framing the corners, bokeh drifting
 // past the lens. The glass pipe from the cooler comes down on the right.
 
+import { createReefSets, snowCaps } from './reefsets.js';
 import { TAU, clamp, hex, mix, rgb, rng, smoothstep } from '../util.js';
 import { createView, outside } from './common.js';
+import { moonPhase, moonPosition } from '../astro.js';
 import { drawFish, glow, surface } from './aquarium2.js';
 import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
 import { giantKelp } from './kelp.js';
@@ -772,6 +774,7 @@ export function createAquariumDesk(opts = {}) {
   const tuftS = new Map(); // springs per plant blade
   const current = createCurrent(140); // the water's sideways flow, stirred by Drip
   const wx = createReefWeather(); // the weather above, felt from below
+  const sets = createReefSets(); // each weather's set dressing (sun, hail, icicles, smoke...)
   const trail = []; // bubbles off Drip as he hops
   const rings = []; // sand rings where he lands
   const prints = [];
@@ -805,6 +808,9 @@ export function createAquariumDesk(opts = {}) {
     mn.g.fillStyle = 'rgba(10,26,70,0.72)';
     mn.g.fillRect(0, 0, W, H);
     cache.midNight = mn.c;
+    // snow lying on the rocks, made once from their own shapes
+    cache.midCap = snowCaps(cache.mid, W, H, L.dpr, u);
+    cache.frontCap = snowCaps(cache.front, W, H, L.dpr, u);
     shoal.x = W * 0.6;
     live = document.createElement('canvas');
     live.width = Math.ceil(W / 4);
@@ -836,6 +842,8 @@ export function createAquariumDesk(opts = {}) {
 
   const world = {
     wx,
+    sets,
+    reef: null,
     wantHide: false,
     chill: 0,
     id: 'aquarium',
@@ -909,6 +917,9 @@ export function createAquariumDesk(opts = {}) {
       world.wantHide = wx.state.storm > 0.5 && wx.sinceStrike < 18;
       world.chill = clamp(Math.max(wx.state.ice, wx.state.bitter));
       L.wx = wx.state;
+      L.shield = world.shield || null;
+      sets.step(dt, o.w, o, L, t, drip, wx.state);
+      world.reef = { id: sets.id, night: sets.state.night, K: sets.K };
       current.step(dt);
       const curAt = (x) => current.at(x / W);
       const grey = clamp(Math.max(o.cover * 0.3 + (o.kind === 'storm' ? 0.4 : 0) + (o.kind === 'rain' ? 0.15 : 0), wx.state.grey * 0.85), 0, 0.8);
@@ -917,15 +928,19 @@ export function createAquariumDesk(opts = {}) {
       // the sun's beams come from the left in the morning and the right in the evening
       const hr = env.now ? env.now.getHours() + env.now.getMinutes() / 60 : 12;
       const golden = clamp(o.dusk) * day * (1 - grey * 0.6);
-      const dawnK = hr < 12 ? golden : 0;
-      const eveK = hr < 12 ? 0 : golden;
-      const sunX = 0.12 + clamp((hr - 7.5) / 9) * 0.8;
+      // where the sun really is: east (left) in the morning, west (right) in the evening
+      const morning = o.sun && o.sun.az != null ? o.sun.az < 180 : hr < 12;
+      const dawnK = morning ? golden : 0;
+      const eveK = morning ? 0 : golden;
+      const sunX = o.sun && o.sun.az != null ? 0.12 + clamp((o.sun.az - 100) / 160) * 0.76 : 0.12 + clamp((hr - 7.5) / 9) * 0.8;
       const sunCol = [
         1 * (1 - eveK) * (1 - dawnK) * 0.85 + dawnK * 1.0 + eveK * 1.0,
         0.97 * (1 - eveK - dawnK) + dawnK * 0.8 + eveK * 0.78,
         1.0 * (1 - eveK - dawnK) + dawnK * 0.88 + eveK * 0.5,
       ];
-      L.light = { dawnK, eveK, sunX, sunCol, moon: o.dark };
+      const mp = env.now && o.loc ? moonPosition(env.now, o.loc.lat, o.loc.lon) : null;
+      const lit = env.now ? moonPhase(env.now).lit : 0.7;
+      L.light = { dawnK, eveK, sunX, sunCol, moon: o.dark, moonX: mp ? 0.15 + clamp((mp.az - 100) / 160) * 0.7 : 0.47, moonUp: mp ? smoothstep(-4, 8, mp.alt) : 1, moonLit: lit };
       let top = mix(mix(C.top, C.stormTop, grey), C.nightTop, o.dark);
       top = mix(top, hex('#ffc6d6'), dawnK * 0.5);
       top = mix(top, hex('#ffc07a'), eveK * 0.55);
@@ -978,6 +993,7 @@ export function createAquariumDesk(opts = {}) {
         }
         g.restore();
       }
+      sets.sky(g, L, t, o);
       // a soft beam falling on Drip's spot
       if (day > 0.05) {
         const bx = W * 0.48;
@@ -1119,11 +1135,18 @@ export function createAquariumDesk(opts = {}) {
         g.fill();
       }
       g.restore();
+      sets.rays(g, L, t, o);
       g.drawImage(cache.mid, 0, 0, W, H);
       if (o.dark > 0.01) {
         g.save();
         g.globalAlpha = o.dark;
         g.drawImage(cache.midNight, 0, 0, W, H);
+        g.restore();
+      }
+      if (sets.snowGround > 0.02) {
+        g.save();
+        g.globalAlpha = smoothstep(0, 1, sets.snowGround) * (1 - o.dark * 0.5);
+        g.drawImage(cache.midCap, 0, 0, W, H);
         g.restore();
       }
       // lightning, striking down through the water behind him
@@ -1183,6 +1206,7 @@ export function createAquariumDesk(opts = {}) {
         }
         g.restore();
       }
+      sets.ground(g, L, t, o, drip);
       const load = sys && sys.cpuLoad != null ? sys.cpuLoad : 0.25;
       flow += dt * (110 + load * 300) * u;
       // in-focus details on the mound: swaying sea plants, his garden, a starfish
@@ -1499,7 +1523,13 @@ export function createAquariumDesk(opts = {}) {
       const sw = Math.sin(t * 0.6) * 0.008;
       g.transform(1, 0, sw, 1, -sw * H, 0);
       g.drawImage(cache.front, 0, 0, W, H);
+      if (sets.snowGround > 0.02) {
+        g.globalAlpha = smoothstep(0, 1, sets.snowGround) * (1 - o.dark * 0.5);
+        g.drawImage(cache.frontCap, 0, 0, W, H);
+        g.globalAlpha = 1;
+      }
       g.restore();
+      sets.front(g, L, t, o, wx.state, wx.state.ice > 0.3 ? (x) => wx.ceil(x, L) : null);
       // bokeh drifting past the lens
       for (const b of bokeh) {
         b.y -= b.v * dt;
@@ -1602,6 +1632,7 @@ export function createAquariumDesk(opts = {}) {
         g.restore();
       }
       wx.grade(g, L, t, o);
+      sets.post(g, L, t, o);
       if (env.flash != null) flash = Math.max(flash, env.flash);
       if (flash > 0.02) {
         g.fillStyle = `rgba(235,240,255,${flash * 0.35})`;
