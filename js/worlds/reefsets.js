@@ -1266,16 +1266,20 @@ export function createReefSets() {
       const a = K.smoke;
       g.save();
       // everything takes on the smoke's hue, keeping its light and shade
+      // (only partly: the reef keeps its own colours, just warmed, as in Grok's frame)
       g.globalCompositeOperation = 'color';
-      g.fillStyle = `rgba(205,125,65,${0.85 * a})`;
+      g.fillStyle = `rgba(205,125,65,${0.3 * a})`;
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'multiply';
+      g.fillStyle = `rgba(255,200,150,${0.45 * a})`;
       g.fillRect(0, 0, W, H);
       // and a thick, warm haze that swallows the distance (the near sand shows through more)
       g.globalCompositeOperation = 'source-over';
       const hg = g.createLinearGradient(0, 0, 0, H);
-      hg.addColorStop(0, `rgba(225,150,90,${0.45 * a})`);
-      hg.addColorStop(0.5, `rgba(205,135,85,${0.32 * a})`);
-      hg.addColorStop(0.8, `rgba(190,125,80,${0.25 * a})`);
-      hg.addColorStop(1, `rgba(170,110,70,${0.15 * a})`);
+      hg.addColorStop(0, `rgba(230,150,90,${0.5 * a})`);
+      hg.addColorStop(0.45, `rgba(215,140,85,${0.3 * a})`);
+      hg.addColorStop(0.75, `rgba(200,130,80,${0.1 * a})`);
+      hg.addColorStop(1, `rgba(180,120,75,${0.03 * a})`);
       g.fillStyle = hg;
       g.fillRect(0, 0, W, H);
       g.restore();
@@ -1293,7 +1297,7 @@ export function createReefSets() {
         // the near things (grass, the close boulder, the clam's front) take the amber too;
         // the desk then gives Drip his own colour back
         g.globalCompositeOperation = 'color';
-        g.fillStyle = `rgba(205,125,65,${0.85 * a})`;
+        g.fillStyle = `rgba(205,125,65,${0.12 * a})`;
         g.fillRect(0, 0, W, H);
         g.globalCompositeOperation = 'source-over';
         const hg = g.createLinearGradient(0, 0, 0, H);
@@ -1375,7 +1379,7 @@ export function createReefSets() {
      * so they get less of it.
      */
     finish(g, L, o) {
-      const k = 1 - 0.75 * Math.max(K.fog, K.smoke);
+      const k = 1 - 0.75 * Math.max(K.fog, K.smoke * 0.3);
       if (k < 0.05) return;
       const cv = g.canvas;
       if (!gradeBuf || gradeBuf.width !== cv.width || gradeBuf.height !== cv.height) {

@@ -228,7 +228,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     if (smokeK > 0.02 && walker.here) {
       g.save();
       g.globalCompositeOperation = 'color';
-      g.globalAlpha = Math.min(1, smokeK * 0.9);
+      g.globalAlpha = Math.min(1, smokeK * 0.3);
       walker.draw(g, box, L, 0, { top: TOP, noShadow: true, tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
       g.restore();
     }
