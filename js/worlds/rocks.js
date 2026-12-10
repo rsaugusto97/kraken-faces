@@ -354,3 +354,154 @@ export function stacks(g, x, base, w, h, u, seed) {
 }
 
 export const ROCKS = { a: slabs, b: boulders, c: reef, d: stacks };
+
+const STONE = { hi: '#f4fbfa', mid: '#b9d3d6', lo: '#7c9aa8', line: 'rgba(50,80,100,0.38)' };
+
+/**
+ * One mossy boulder, finished: toon-shaded stone, a soft moss cap with drips and sprouts,
+ * lichen spots, a crack, and a contact shadow. `base` is where it meets the sand.
+ */
+export function mossyBoulder(g, cx, base, rx, ry, u, seed, opts = {}) {
+  const r = rng(seed);
+  const cy = base - ry * 0.82;
+  const path = blob(cx, cy, rx, ry, r, 5, 0.045);
+  // contact shadow first, so the stone sits in the sand
+  const sh = g.createRadialGradient(cx, base, 0, cx, base, rx * 1.05);
+  sh.addColorStop(0, 'rgba(30,60,80,0.35)');
+  sh.addColorStop(1, 'rgba(30,60,80,0)');
+  g.fillStyle = sh;
+  g.save();
+  g.translate(cx, base);
+  g.scale(1, 0.14);
+  g.beginPath();
+  g.arc(0, 0, rx * 1.05, 0, TAU);
+  g.fill();
+  g.restore();
+  toon(g, path, cx, cy, rx * 2, ry * 2, STONE, u);
+  g.save();
+  path(g);
+  g.clip();
+  // a gentle sheen
+  const sp = g.createRadialGradient(cx - rx * 0.4, cy - ry * 0.35, 0, cx - rx * 0.4, cy - ry * 0.35, rx * 0.55);
+  sp.addColorStop(0, 'rgba(255,255,255,0.22)');
+  sp.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = sp;
+  g.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+  // soft darker patches for texture
+  for (let k = 0; k < 5; k++) {
+    const px = cx + (r() - 0.5) * rx * 1.4;
+    const py = cy + (r() - 0.1) * ry * 0.9;
+    const pr = (0.12 + r() * 0.15) * rx;
+    const pg = g.createRadialGradient(px, py, 0, px, py, pr);
+    pg.addColorStop(0, 'rgba(70,100,120,0.16)');
+    pg.addColorStop(1, 'rgba(70,100,120,0)');
+    g.fillStyle = pg;
+    g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+  }
+  // a crack
+  g.strokeStyle = 'rgba(60,90,110,0.45)';
+  g.lineWidth = Math.max(2, rx * 0.012);
+  g.lineCap = 'round';
+  const kx = cx + rx * (0.15 + r() * 0.3);
+  g.beginPath();
+  g.moveTo(kx, cy - ry * 0.05);
+  g.quadraticCurveTo(kx + rx * 0.08, cy + ry * 0.2, kx + rx * 0.02, cy + ry * 0.42);
+  g.moveTo(kx + rx * 0.05, cy + ry * 0.18);
+  g.lineTo(kx + rx * 0.16, cy + ry * 0.26);
+  g.stroke();
+  // moss cap: a lumpy blanket over the top, with drips running down
+  const capY = cy - ry * (0.62 + r() * 0.08);
+  const capRx = rx * (0.92 + r() * 0.06);
+  const capRy = ry * 0.5;
+  const mossTop = (gg) => {
+    gg.beginPath();
+    const n = 40;
+    for (let i = 0; i <= n; i++) {
+      const a = Math.PI + (i / n) * Math.PI;
+      gg.lineTo(cx + Math.cos(a) * capRx * 1.2, capY + Math.sin(a) * capRy * 1.6 - ry * 0.2);
+    }
+    // the lower edge: wavy, with a few drips
+    const drips = [0.24, 0.5, 0.76].map((d) => [d + (r() - 0.5) * 0.1, (0.05 + r() * 0.1) * ry]);
+    for (let i = n; i >= 0; i--) {
+      const f = i / n;
+      const xx = cx - capRx + f * capRx * 2;
+      let yy = capY + Math.sin(f * Math.PI) * capRy * 0.45 + Math.sin(f * 17 + seed) * ry * 0.018;
+      for (const [d, len] of drips) {
+        const k = Math.exp(-(((f - d) / 0.07) ** 2));
+        yy += k * len;
+      }
+      gg.lineTo(xx, yy);
+    }
+    gg.closePath();
+  };
+  // the moss's shaded underside first, then the moss
+  g.save();
+  g.translate(rx * 0.01, ry * 0.035);
+  mossTop(g);
+  g.fillStyle = 'rgba(40,110,80,0.75)';
+  g.fill();
+  g.restore();
+  mossTop(g);
+  const mg = g.createLinearGradient(0, cy - ry, 0, capY + capRy);
+  mg.addColorStop(0, '#bff0a8');
+  mg.addColorStop(0.45, '#7fd18e');
+  mg.addColorStop(1, '#4fae7c');
+  g.fillStyle = mg;
+  g.fill();
+  // lit fuzz on the moss: small lighter bumps along the top
+  g.fillStyle = 'rgba(225,255,200,0.55)';
+  for (let k = 0; k < 14; k++) {
+    const a = Math.PI * (1.12 + r() * 0.5);
+    const px = cx + Math.cos(a) * rx * (0.55 + r() * 0.3);
+    const py = cy + Math.sin(a) * ry * (0.75 + r() * 0.15);
+    g.beginPath();
+    g.arc(px, py, rx * (0.02 + r() * 0.025), 0, TAU);
+    g.fill();
+  }
+  // lichen dots
+  const lich = ['rgba(255,236,150,0.85)', 'rgba(255,170,190,0.8)', 'rgba(220,250,190,0.85)'];
+  for (let k = 0; k < 3; k++) {
+    const lx = cx + (r() - 0.5) * rx * 1.2;
+    const ly = cy + (0.05 + r() * 0.45) * ry;
+    g.fillStyle = lich[k % 3];
+    for (let d = 0; d < 6; d++) {
+      g.beginPath();
+      g.arc(lx + (r() - 0.5) * rx * 0.12, ly + (r() - 0.5) * ry * 0.08, rx * (0.008 + r() * 0.012), 0, TAU);
+      g.fill();
+    }
+  }
+  g.restore();
+  // sprouts poking up from the moss
+  if (opts.sprouts !== false) {
+    for (let k = 0; k < 3; k++) {
+      const a = Math.PI * (1.25 + k * 0.22 + (r() - 0.5) * 0.08);
+      const px = cx + Math.cos(a) * rx * 0.86;
+      const py = cy + Math.sin(a) * ry * 0.98;
+      const sz = Math.max(10 * u, rx * 0.06) * (0.8 + r() * 0.4);
+      g.strokeStyle = '#4fae7c';
+      g.lineWidth = sz * 0.14;
+      g.beginPath();
+      g.moveTo(px, py + sz * 0.2);
+      g.quadraticCurveTo(px + sz * 0.1, py - sz * 0.4, px, py - sz * 0.8);
+      g.stroke();
+      g.fillStyle = '#8fe09a';
+      for (const sd of [-1, 1]) {
+        g.beginPath();
+        g.ellipse(px + sd * sz * 0.28, py - sz * 0.78, sz * 0.3, sz * 0.14, sd * -0.5, 0, TAU);
+        g.fill();
+      }
+    }
+  }
+}
+
+/** A little scatter of pebbles at a boulder's foot. */
+export function pebbles(g, x, base, spread, u, seed) {
+  const r = rng(seed);
+  for (let k = 0; k < 5; k++) {
+    const px = x + (r() - 0.5) * spread;
+    const pr = (8 + r() * 14) * u;
+    const py = base + (r() - 0.3) * 10 * u;
+    const p = blob(px, py - pr * 0.4, pr, pr * 0.65, r, 4, 0.05);
+    toon(g, p, px, py - pr * 0.4, pr * 2, pr * 1.3, STONE, u);
+  }
+}

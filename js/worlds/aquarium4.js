@@ -9,7 +9,7 @@
 import { TAU, clamp, hex, mix, rgb, rng, smoothstep } from '../util.js';
 import { createView, outside } from './common.js';
 import { drawFish, glow, surface } from './aquarium2.js';
-import { ROCKS } from './rocks.js';
+import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
 
 const C = {
   top: hex('#5cc8f0'), mid: hex('#1f86c6'), deep: hex('#0b3d78'),
@@ -201,17 +201,31 @@ function paintMid(L) {
   const { W, H, u, dpr } = L;
   const { c, g } = makeLayer(W, H, dpr);
   const rockA = ['#c6e6ee', '#8fbccc', '#5e90ac', '#376688'];
-  const styled = typeof location !== 'undefined' && new URLSearchParams(location.search).get('rocks');
+  const styled = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('rocks')) !== 'old';
   g.filter = `blur(${((styled ? 1.4 : 3.5) * u).toFixed(1)}px)`;
   // big outcrop on the left, a smaller one on the right behind the pipe
   const style = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('rocks') : null;
   const paint = ROCKS[style];
-  if (paint) {
+  const floor = H * 0.835;
+  if (!style || style === 'mossy') {
+    // left: a big boulder framing the side, a tall one behind, smaller ones stepping down toward Drip
+    mossyBoulder(g, W * 0.135, floor - 6 * u, W * 0.075, H * 0.2, u, 21);
+    mossyBoulder(g, W * 0.03, floor + 10 * u, W * 0.14, H * 0.27, u, 22);
+    mossyBoulder(g, W * 0.185, floor + 6 * u, W * 0.06, H * 0.09, u, 23);
+    mossyBoulder(g, W * 0.245, floor + 4 * u, W * 0.026, H * 0.035, u, 24, { sprouts: false });
+    pebbles(g, W * 0.22, floor + 8 * u, W * 0.08, u, 25);
+    // right: behind the pipe, a little smaller
+    mossyBoulder(g, W * 0.985, floor + 8 * u, W * 0.105, H * 0.2, u, 31);
+    mossyBoulder(g, W * 0.89, floor + 6 * u, W * 0.05, H * 0.075, u, 32);
+    mossyBoulder(g, W * 0.8, floor + 4 * u, W * 0.022, H * 0.03, u, 33, { sprouts: false });
+    pebbles(g, W * 0.84, floor + 8 * u, W * 0.06, u, 34);
+  } else if (paint) {
     paint(g, W * 0.07, H * 0.84, W * 0.3, H * 0.5, u, 11);
     paint(g, W * 0.25, H * 0.84, W * 0.13, H * 0.2, u, 12);
     paint(g, W * 0.95, H * 0.84, W * 0.2, H * 0.38, u, 13);
     paint(g, W * 0.77, H * 0.84, W * 0.09, H * 0.13, u, 14);
   } else {
+    // the earlier cloud-like outcrops, kept for comparison (?rocks=old)
     outcrop(g, W * 0.06, H * 0.84, W * 0.3, H * 0.5, u, 11, rockA, CORALS);
     outcrop(g, W * 0.24, H * 0.84, W * 0.14, H * 0.2, u, 12, rockA, [CORALS[3], CORALS[0], CORALS[4]]);
     outcrop(g, W * 0.95, H * 0.84, W * 0.2, H * 0.38, u, 13, rockA, [CORALS[2], CORALS[1], CORALS[0]]);
