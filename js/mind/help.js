@@ -30,9 +30,10 @@ const pick = (xs, last) => {
   const opts = xs.length > 1 ? xs.filter((x) => x !== last) : xs;
   return opts[Math.floor(Math.random() * opts.length)];
 };
-const hm = (mins) => {
+const hm = (x) => {
+  const mins = Math.round(x);
   const h = Math.floor(mins / 60);
-  const m = Math.round(mins % 60);
+  const m = mins % 60;
   return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m} min`;
 };
 const parseHM = (s) => {

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What Drip remembers</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  :root { --bg: #071a2e; --card: rgba(255,255,255,0.05); --line: rgba(255,255,255,0.08); --ink: #e8f1ff; --dim: #9fb3cc; --accent: #5ab4ff; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: Nunito, system-ui, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 36px 32px 80px; }
+  header { display: flex; align-items: center; gap: 22px; margin-bottom: 26px; }
+  header canvas { width: 88px; height: 88px; }
+  h1 { font-size: 38px; font-weight: 900; margin: 0; }
+  .lead { color: var(--dim); font-size: 17px; margin-top: 4px; line-height: 1.5; }
+  section { background: var(--card); border-radius: 20px; padding: 22px 26px; margin-bottom: 18px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; color: var(--dim); font-weight: 900; margin: 0 0 14px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .stat { background: rgba(255,255,255,0.04); border-radius: 14px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 26px; font-weight: 900; }
+  .stat span { color: var(--dim); font-size: 14px; }
+  canvas.tl { width: 100%; display: block; }
+  #legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--dim); margin-top: 10px; }
+  #legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  td, th { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: 800; }
+  td.n { font-variant-numeric: tabular-nums; color: var(--dim); }
+  td small { color: var(--dim); margin-left: 6px; }
+  select, input[type=time], input[type=number] { background: #0e2742; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px; font: inherit; font-size: 15px; }
+  button { background: rgba(255,255,255,0.08); color: var(--ink); border: 0; border-radius: 10px; padding: 7px 13px; font: inherit; font-weight: 800; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.14); }
+  button.danger { background: #5a1f2c; } button.danger.armed { background: #c9364f; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 17px; }
+  .row:last-child { border-bottom: 0; }
+  .row small { display: block; color: var(--dim); font-size: 14px; }
+  .switch { position: relative; width: 50px; height: 28px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: #2a3a50; border-radius: 28px; transition: .2s; cursor: pointer; }
+  .switch span::before { content: ''; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + span { background: #2bb673; }
+  .switch input:checked + span::before { transform: translateX(22px); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .list div { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 16px; }
+  .list div span:last-child { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .note { color: var(--dim); font-size: 14px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <canvas id="face" width="176" height="176"></canvas>
+    <div>
+      <h1>What Drip remembers</h1>
+      <div class="lead" id="lead">Everything stays on this PC. He keeps which kind of thing you were doing, which programs, and when you drank water and took breaks. He never keeps window titles, web pages, song names or anything you type.</div>
+    </div>
+  </header>
+  <section><h2>Your days</h2><canvas class="tl" id="tl" height="300"></canvas><div id="legend"></div></section>
+  <section><h2>Your usual day</h2><div class="grid" id="usual"></div><div class="note" id="usualNote"></div></section>
+  <div class="two">
+    <section><h2>Favourites, last two weeks</h2><div class="list" id="favs"></div></section>
+    <section><h2>Records</h2><div class="list" id="records"></div></section>
+  </div>
+  <section><h2>Programs he's seen</h2>
+    <table><thead><tr><th>Program</th><th>Last 2 weeks</th><th>Counts as</th><th></th></tr></thead><tbody id="apps"></tbody></table>
+    <div class="note" id="forgotten"></div>
+  </section>
+  <section><h2>How he helps</h2><div id="help"></div></section>
+  <section><h2>Start fresh</h2>
+    <div class="row"><div>Forget everything<small>Every day, record and routine. Your program labels and these settings stay.</small></div><button class="danger" id="erase">Forget everything</button></div>
+  </section>
+</main>
+<script type="module" src="js/memory-page.js"></script>
+</body>
+</html>

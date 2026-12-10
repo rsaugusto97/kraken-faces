@@ -25,6 +25,7 @@
     "resources": {
       "../../index.html": "web/index.html",
       "../../desk.html": "web/desk.html",
+      "../../memory.html": "web/memory.html",
       "../../css/": "web/css/",
       "../../js/": "web/js/",
       "../../fonts/": "web/fonts/",

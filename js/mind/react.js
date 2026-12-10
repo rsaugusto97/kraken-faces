@@ -21,9 +21,10 @@ export const DOING = {
   away: { prop: null, text: 'Off doing his own thing' },
 };
 
-const hm = (mins) => {
+const hm = (x) => {
+  const mins = Math.round(x);
   const h = Math.floor(mins / 60);
-  const m = Math.round(mins % 60);
+  const m = mins % 60;
   return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m} min`;
 };
 const fmtClock = (mins) => {

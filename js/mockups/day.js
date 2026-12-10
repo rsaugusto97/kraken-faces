@@ -79,7 +79,10 @@ function tick(ms, log) {
   if (person.drinksAlone(ms, what)) mind.drank(ms);
   if (feed.length > 40) feed.length = 40;
 }
-const hm = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : `${Math.round(m)} min`);
+const hm = (x) => {
+  const m = Math.round(x);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`;
+};
 function recapText(r) {
   const top = r.kinds.slice(0, 3).map((k) => `${hm(k.mins)} ${LABELS[k.kind].toLowerCase()}`).join(', ');
   return `(${top}; ${r.glasses} glasses, ${r.breaks} breaks, longest stretch ${hm(r.longest)})`;

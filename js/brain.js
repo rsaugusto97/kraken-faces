@@ -50,7 +50,7 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
   const care = createCare({ persist: true, confirm: true, key: 'drip:brain' });
   // Drip's mind: what you're doing, what he remembers, how he helps. Kept in this
   // page's storage and, in the app, mirrored to a file you can open or delete.
-  const mind = createMind({ store: memoryStore(), getHelpSettings: () => (getSettings ? getSettings().help : null) || {}, getSettings });
+  const mind = createMind({ store: memoryStore(), getHelpSettings: () => (getSettings ? { ...getSettings().help, goal: getSettings().pet.waterGoal || 8 } : {}), getSettings });
   loadMemoryFile(mind);
   let mindClock = 1;
   let media = null;
@@ -112,6 +112,17 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
     monAt = Date.now();
   });
   hub.on('do', (m) => brain.command(m.what));
+  // the "What Drip remembers" page: show it everything, and do what you ask
+  hub.on('mind', (m) => {
+    const mem = mind.memory;
+    if (m.op === 'label' && m.exe) mem.setLabel(m.exe, m.kind || null);
+    else if (m.op === 'forget' && m.exe) mem.forgetApp(m.exe);
+    else if (m.op === 'unforget' && m.exe) {
+      mem.data.forgotten = mem.data.forgotten.filter((x) => x !== m.exe);
+      mem.flush();
+    } else if (m.op === 'erase') mem.erase();
+    hub.send({ t: 'mindData', data: mem.export(), at: Date.now() });
+  });
   hub.on('settings', (m) => {
     if (m.settings && applySettings) applySettings(m.settings);
   });

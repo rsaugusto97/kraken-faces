@@ -116,6 +116,15 @@ fn open_desk(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn open_memory(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("memory") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let _ = builder(app, "memory", "memory.html").title("What Drip remembers").inner_size(1180.0, 900.0).center().build();
+}
+
 fn open_settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.show();
@@ -194,10 +203,11 @@ fn main() {
             let home = MenuItem::with_id(app, "home", "Send Drip to the cooler", true, None::<&str>)?;
             let wallpaper = CheckMenuItem::with_id(app, "wallpaper", "Show his world as the wallpaper", true, wallpaper_mode(&handle), None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+            let memory = MenuItem::with_id(app, "memory", "What Drip remembers…", true, None::<&str>)?;
             let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, handle.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Drip", true, None::<&str>)?;
             let sep = || PredefinedMenuItem::separator(app);
-            let menu = Menu::with_items(app, &[&status, &sep()?, &water, &call, &home, &sep()?, &wallpaper, &settings, &autostart, &sep()?, &quit])?;
+            let menu = Menu::with_items(app, &[&status, &sep()?, &water, &call, &home, &sep()?, &wallpaper, &memory, &settings, &autostart, &sep()?, &quit])?;
             let tray = TrayIconBuilder::with_id("drip")
                 .icon(app.default_window_icon().cloned().expect("app icon"))
                 .tooltip("Drip")
@@ -208,6 +218,7 @@ fn main() {
                     "call" => send(app, "call"),
                     "home" => send(app, "home"),
                     "settings" => open_settings(app),
+                    "memory" => open_memory(app),
                     "wallpaper" => {
                         let on = !wallpaper_mode(app);
                         set_wallpaper_mode(app, on);
