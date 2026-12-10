@@ -8,6 +8,7 @@
 
 import { createReefSets } from './reefsets.js';
 import { nightSnow, rockSnow } from './snowpack.js';
+import { seasonKelp, seasonTint, seasonWeights } from './season.js';
 import { TAU, clamp, hex, mix, rgb, rng, smoothstep } from '../util.js';
 import { createView, outside } from './common.js';
 import { moonPhase, moonPosition } from '../astro.js';
@@ -881,6 +882,80 @@ export function createAquariumDesk(opts = {}) {
   let clamOpen = 0.05;
   let clamYawn = 6; // seconds until the clam next cracks open for a breath
   const clamBubbles = [];
+  const flakes = []; // autumn: bits of golden kelp tumbling down
+  const fry = { x: 0, y: 0, dir: 1, ph: 0, n: 22 }; // spring: a school of tiny new fish
+
+  /** What the season puts in the water: autumn's falling kelp, spring's fry. */
+  function seasonLife(g, L, t, dt, o) {
+    const { W, H, u } = L;
+    const S = world.season || seasonWeights();
+    const calm = 1 - Math.max(sets.K.storm, sets.K.heavyrain, sets.K.hail);
+    // autumn: kelp bits let go and spiral slowly down
+    if (S.autumn > 0.15 && flakes.length < 26 * S.autumn && Math.random() < dt * 1.5) {
+      flakes.push({ x: Math.random() * W, y: -20 * u, r: Math.random() * TAU, vr: (Math.random() - 0.5) * 2, s: (0.6 + Math.random() * 0.8) * u, ph: Math.random() * TAU });
+    }
+    for (let i = flakes.length - 1; i >= 0; i--) {
+      const f = flakes[i];
+      f.y += 22 * u * dt;
+      f.x += (Math.sin(t * 0.8 + f.ph) * 26 + 10) * u * dt;
+      f.r += f.vr * dt;
+      if (f.y > L.groundAt(f.x) + 10 * u) {
+        flakes.splice(i, 1);
+        continue;
+      }
+      g.save();
+      g.translate(f.x, f.y);
+      g.rotate(f.r);
+      g.scale(f.s * (0.4 + 0.6 * Math.abs(Math.cos(t * 1.3 + f.ph))), f.s);
+      g.globalAlpha = 0.85 * (1 - o.dark * 0.5);
+      g.fillStyle = (f.ph * 10) % 2 > 1 ? '#d9a441' : '#b9822e';
+      g.beginPath();
+      g.ellipse(0, 0, 18, 6, 0, 0, TAU);
+      g.fill();
+      g.strokeStyle = 'rgba(120,70,20,0.5)';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(-16, 0);
+      g.lineTo(16, 0);
+      g.stroke();
+      g.restore();
+    }
+    // spring (and early summer): a shimmering school of fry wheels about mid-water
+    const fryA = Math.min(1, S.spring * 1.4 + S.summer * 0.4) * calm * (1 - o.dark * 0.6);
+    if (fryA > 0.03) {
+      fry.ph += dt;
+      if (!fry.x) fry.x = W * 0.3;
+      fry.x += fry.dir * 70 * u * dt;
+      if (fry.x > W * 0.85) fry.dir = -1;
+      if (fry.x < W * 0.12) fry.dir = 1;
+      fry.y = H * 0.38 + Math.sin(fry.ph * 0.4) * H * 0.08;
+      for (let i = 0; i < fry.n; i++) {
+        const a = i * 2.39996;
+        const r = Math.sqrt(i / fry.n) * 70 * u;
+        const x = fry.x + Math.cos(a + fry.ph * 0.6) * r * 1.6;
+        const y = fry.y + Math.sin(a + fry.ph * 0.6) * r * 0.6;
+        const glint = 0.5 + 0.5 * Math.sin(t * 6 + i);
+        g.save();
+        g.translate(x, y);
+        g.scale(fry.dir, 1);
+        g.globalAlpha = fryA;
+        g.fillStyle = `rgba(${200 + 55 * glint | 0},${225 + 30 * glint | 0},255,0.9)`;
+        g.beginPath();
+        g.ellipse(0, 0, 7 * u, 2.6 * u, 0, 0, TAU);
+        g.fill();
+        g.beginPath();
+        g.moveTo(-6 * u, 0);
+        g.lineTo(-11 * u, -3 * u);
+        g.lineTo(-11 * u, 3 * u);
+        g.fill();
+        g.fillStyle = '#1b2233';
+        g.beginPath();
+        g.arc(4 * u, -0.5 * u, 1 * u, 0, TAU);
+        g.fill();
+        g.restore();
+      }
+    }
+  }
   let wasMoving = false;
   let near = null;
   const bubbles = [];
@@ -1144,8 +1219,9 @@ export function createAquariumDesk(opts = {}) {
       lg2.setTransform(1, 0, 0, 1, 0, 0);
       lg2.clearRect(0, 0, live.width, live.height);
       lg2.setTransform(0.25, 0, 0, 0.25, 0, 0);
-      const kelpCol = rgb(mix(mix(hex('#2c8a6e'), hex('#2a86b0'), 0.35), hex('#0e3a44'), o.dark * 0.7));
-      const leafCol = rgb(mix(mix(hex('#45b585'), hex('#3a9ec4'), 0.35), hex('#14504c'), o.dark * 0.7));
+      const S = (world.season = seasonWeights(env.now || new Date()));
+      const kelpCol = rgb(mix(seasonTint(mix(hex('#2c8a6e'), hex('#2a86b0'), 0.35), S), hex('#0e3a44'), o.dark * 0.7));
+      const leafCol = rgb(mix(seasonTint(mix(hex('#45b585'), hex('#3a9ec4'), 0.35), S), hex('#14504c'), o.dark * 0.7));
       // a shoal far away, turning slowly, and now and then a manta gliding past
       shoal.x += shoal.dir * 18 * u * dt;
       if (shoal.x > W * 0.75) shoal.dir = -1;
@@ -1203,12 +1279,28 @@ export function createAquariumDesk(opts = {}) {
           t, phase: fx * 4 + i, lean: 0, stalk: kelpCol, leaf: kelpCol, leafHi: leafCol, width: 7,
         });
       });
+      // how many fish are out: fewer in winter, and they shelter from storms and fog
+      {
+        const SW = world.season || seasonWeights();
+        const K = sets.K;
+        const rough = Math.max(K.storm, K.heavyrain, K.hail);
+        const want = 5 - SW.winter * 2 - rough * 3 - K.fog * 1.5 - K.extremecold;
+        fish.forEach((f, i) => {
+          f.vis = f.vis ?? 1;
+          f.vis += ((i < want ? 1 : 0) - f.vis) * Math.min(1, dt * 0.5);
+        });
+      }
       for (const f of fish) {
         f.x += f.vx * dt;
         f.y = f.base + Math.sin(t * 0.5 + f.ph) * 20 * u;
         if ((f.x > W + 150 * u && f.vx > 0) || (f.x < -150 * u && f.vx < 0)) f.vx = -f.vx;
         f.flip += (Math.sign(f.vx) - f.flip) * Math.min(1, dt * 4);
-        if (f.far) drawFish(lg2, f, t, u, 0);
+        if (f.far && f.vis > 0.02) {
+          lg2.save();
+          lg2.globalAlpha = f.vis;
+          drawFish(lg2, f, t, u, 0);
+          lg2.restore();
+        }
       }
       g.save();
       g.globalAlpha = 0.62;
@@ -1225,11 +1317,14 @@ export function createAquariumDesk(opts = {}) {
         ng.setTransform(1, 0, 0, 1, 0, 0);
         ng.clearRect(0, 0, near.width, near.height);
         ng.setTransform(0.5, 0, 0, 0.5, 0, 0);
-        const nk = (c1, c2) => rgb(mix(mix(hex(c1), hex('#2f8fb0'), 0.22), hex('#0b2a48'), o.dark * 0.75));
-        const stalk = nk('#5f8a3a', 0);
-        const leaf = nk('#86b548', 0);
-        const leafHi = nk('#c8e070', 0);
-        const bulb = nk('#e0c060', 0);
+        // the season colours the near kelp: fresh lime in spring, lush in summer, gold in
+        // autumn, a dull olive in winter
+        const SK = seasonKelp(world.season || seasonWeights());
+        const nk = (c) => rgb(mix(mix(c, hex('#2f8fb0'), 0.22), hex('#0b2a48'), o.dark * 0.75));
+        const stalk = nk(SK[0]);
+        const leaf = nk(SK[1]);
+        const leafHi = nk(SK[2]);
+        const bulb = nk(SK[3]);
         [[0.075, 0.78], [0.115, 0.62], [0.29, 0.5], [0.705, 0.56], [0.915, 0.74], [0.955, 0.6]].forEach(([fx, fh], i) => {
           const kx = W * fx;
           const d = (kx - dripX) / (220 * u);
@@ -1544,7 +1639,14 @@ export function createAquariumDesk(opts = {}) {
       life.step(dt, t, L, drip, o);
       life.drawFloor(g, t, L);
       life.drawMid(g, t, L, o);
-      for (const f of fish) if (!f.far) drawFish(g, f, t, u, 0);
+      for (const f of fish) {
+        if (f.far || f.vis < 0.02) continue;
+        g.save();
+        g.globalAlpha = f.vis;
+        drawFish(g, f, t, u, 0);
+        g.restore();
+      }
+      seasonLife(g, L, t, dt, o);
       drawPipe(g, L, flow, env.travel);
       if (drip && drip.visible) {
         let best = null;

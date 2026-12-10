@@ -55,6 +55,22 @@ export function giantKelp(g, x, base, h, u, o) {
     }
     g.closePath();
     g.fill();
+    // the blade's ruffled edge catching the light, and its midrib
+    g.save();
+    g.clip();
+    g.strokeStyle = 'rgba(255,255,220,0.22)';
+    g.lineWidth = W * 0.35;
+    g.stroke();
+    g.restore();
+    g.strokeStyle = 'rgba(30,60,20,0.25)';
+    g.lineWidth = Math.max(0.6, W * 0.14);
+    g.beginPath();
+    g.moveTo(W * 0.5, 0);
+    for (let k = 1; k <= seg; k++) {
+      const f = k / seg;
+      g.lineTo(L * f * 0.92, Math.sin(k * 1.9 + o.t * 2.15 + b.i) * W * 0.2 + f * f * L * 0.18 * b.side * 0.92);
+    }
+    g.stroke();
     // the gas bulb
     if (o.bulb) {
       g.fillStyle = o.bulb;
