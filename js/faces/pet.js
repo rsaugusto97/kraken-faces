@@ -2025,13 +2025,51 @@ export default function createPet() {
       g.fillStyle = body;
       g.fill();
       g.restore();
-      g.fillStyle = 'rgba(255,255,255,0.6)';
+      // glass: a glow inside him like light through water, a bright rim, a sheen on the far side
+      g.save();
+      droplet(g);
+      g.clip();
+      const inner = g.createRadialGradient(8, -52, 6, 8, -60, 96);
+      inner.addColorStop(0, 'rgba(200,250,255,0.42)');
+      inner.addColorStop(1, 'rgba(200,250,255,0)');
+      g.fillStyle = inner;
+      g.fillRect(-100, -160, 200, 170);
+      // the rim: light caught around his edge, strongest low and on the shadow side
+      g.filter = 'blur(5px)';
+      g.lineWidth = 14;
+      const rim = g.createLinearGradient(-90, -230, 90, 0);
+      rim.addColorStop(0, 'rgba(230,252,255,0.25)');
+      rim.addColorStop(1, 'rgba(210,250,255,0.75)');
+      g.strokeStyle = rim;
+      droplet(g);
+      g.stroke();
+      g.filter = 'none';
+      // a soft shade along his bottom so he sits round and heavy
+      const bot = g.createLinearGradient(0, -40, 0, 0);
+      bot.addColorStop(0, 'rgba(10,60,140,0)');
+      bot.addColorStop(1, 'rgba(10,60,140,0.22)');
+      g.fillStyle = bot;
+      g.fillRect(-100, -40, 200, 40);
+      // the far-side sheen: a long thin crescent
+      g.strokeStyle = 'rgba(255,255,255,0.45)';
+      g.lineWidth = 5;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.arc(0, -96, 80, -0.15 * Math.PI, 0.18 * Math.PI);
+      g.stroke();
+      g.restore();
+      // the window highlight: a bright glint with a soft bloom
+      g.save();
+      g.shadowColor = 'rgba(255,255,255,0.9)';
+      g.shadowBlur = 12;
+      g.fillStyle = 'rgba(255,255,255,0.82)';
       g.beginPath();
       g.ellipse(-44, -156, 13, 27, -0.45, 0, TAU);
       g.fill();
       g.beginPath();
       g.arc(-30, -118, 5, 0, TAU);
       g.fill();
+      g.restore();
       if (WK.frost > 0.02) {
         g.save();
         droplet(g);

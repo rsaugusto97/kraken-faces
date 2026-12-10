@@ -878,7 +878,7 @@ export function createAquariumDesk(opts = {}) {
         floorY: H * 0.74,
         surfaceY: H * 0.02,
         poolX: mouth.x,
-        scale: 1.0 * u,
+        scale: (compact ? 1.0 : 1.22) * u,
         board: { x: W * 0.03, y: H * 0.06, w: 320 * u },
         spots: {
           hatch: { x: mouth.x - 230 * u, y: groundAt(mouth.x - 230 * u) + 10 * u },
