@@ -45,6 +45,50 @@ export function weatherTargets(w, o) {
   };
 }
 
+// A lightning bolt: a jagged main channel by midpoint displacement, with forks that
+// split off and taper. Returns polylines [{ pts, w }] (w = width factor, 1 = main).
+function makeBolt(x0, y0, x1, y1, u, r) {
+  const jag = (a, b, rough, depth) => {
+    let pts = [a, b];
+    for (let d = 0; d < depth; d++) {
+      const next = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i - 1];
+        const q = pts[i];
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        const nx = -(q[1] - p[1]) / (len || 1);
+        const ny = (q[0] - p[0]) / (len || 1);
+        const off = (r() - 0.5) * len * rough;
+        next.push([(p[0] + q[0]) / 2 + nx * off, (p[1] + q[1]) / 2 + ny * off], q);
+      }
+      pts = next;
+      rough *= 0.92;
+    }
+    return pts;
+  };
+  const main = jag([x0, y0], [x1, y1], 0.55, 6);
+  const out = [{ pts: main, w: 1 }];
+  const forks = 3 + Math.floor(r() * 3);
+  for (let f = 0; f < forks; f++) {
+    const i = 6 + Math.floor(r() * (main.length * 0.7));
+    const at = main[Math.min(i, main.length - 2)];
+    const side = r() < 0.5 ? -1 : 1;
+    const len = (90 + r() * 170) * u;
+    const ang = Math.PI / 2 + side * (0.4 + r() * 0.7);
+    const end = [at[0] + Math.cos(ang) * len, at[1] + Math.sin(ang) * len];
+    const fork = jag(at, end, 0.6, 4);
+    out.push({ pts: fork, w: 0.45 });
+    if (r() < 0.6) {
+      const j = 3 + Math.floor(r() * (fork.length - 5));
+      const b = fork[j];
+      const a2 = ang + side * (0.3 + r() * 0.5);
+      const l2 = len * (0.35 + r() * 0.3);
+      out.push({ pts: jag(b, [b[0] + Math.cos(a2) * l2, b[1] + Math.sin(a2) * l2], 0.6, 3), w: 0.25 });
+    }
+  }
+  return out;
+}
+
 export function createReefWeather() {
   const S = { rain: 0, snow: 0, storm: 0, fog: 0, ice: 0, bitter: 0, wind: 0, heat: 0, grey: 0 };
   let primed = false;
@@ -59,9 +103,11 @@ export function createReefWeather() {
   let iceKey = '';
   let flash = 0;
   let flashQ = []; // upcoming pulses of a lightning strike
-  let nextBolt = 6;
+  let nextBolt = 20;
   let thunderIn = -1;
   let bolt = null;
+  let lastStrike = 0;
+  let clock = 0;
   let gustPh = 0;
   let lastDt = 1 / 30;
 
@@ -200,6 +246,49 @@ export function createReefWeather() {
     get flash() {
       return flash;
     },
+    /** Strike now (previews and tests). */
+    strike() {
+      nextBolt = 0;
+    },
+    /** Seconds since the last lightning strike (Infinity if none). */
+    get sinceStrike() {
+      return lastStrike ? clock - lastStrike : Infinity;
+    },
+    /** The bolt itself, drawn in the water behind Drip (after the far reef, before the sand). */
+    drawBolt(g, L) {
+      if (!bolt || bolt.a < 0.02) return;
+      const { u } = L;
+      const a = bolt.a;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      // where it ends, the water glows
+      const gl = g.createRadialGradient(bolt.x, bolt.y, 0, bolt.x, bolt.y, 260 * u);
+      gl.addColorStop(0, `rgba(170,200,255,${0.45 * a})`);
+      gl.addColorStop(0.4, `rgba(120,160,255,${0.15 * a})`);
+      gl.addColorStop(1, 'rgba(120,160,255,0)');
+      g.fillStyle = gl;
+      g.fillRect(bolt.x - 260 * u, bolt.y - 260 * u, 520 * u, 520 * u);
+      const pass = (width, col) => {
+        for (const ln of bolt.lines) {
+          g.lineWidth = Math.max(0.6 * u, width * ln.w);
+          g.strokeStyle = col;
+          g.beginPath();
+          ln.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+          g.stroke();
+        }
+      };
+      // soft blue halo, a bright glow, then the white-hot core
+      g.filter = `blur(${Math.round(14 * u)}px)`;
+      pass(48 * u, `rgba(80,150,255,${0.45 * a})`);
+      g.filter = `blur(${Math.round(4 * u)}px)`;
+      pass(16 * u, `rgba(150,215,255,${0.85 * a})`);
+      g.filter = 'none';
+      pass(6 * u, `rgba(220,245,255,${a})`);
+      pass(2.6 * u, `rgba(255,255,255,${a})`);
+      g.restore();
+    },
     /** Where a rising bubble stops: the surface, or the underside of the ice. */
     ceil(x, L) {
       if (S.ice > 0.5 && iceTex) return iceTex.edge(x);
@@ -217,6 +306,7 @@ export function createReefWeather() {
     /** Ease toward the weather and move everything along. Returns events: 'surprise' on thunder. */
     step(dt, w, o, L, t, current) {
       lastDt = dt;
+      clock += dt;
       const T = weatherTargets(w, o);
       if (!primed) {
         Object.assign(S, T);
@@ -242,7 +332,8 @@ export function createReefWeather() {
         const z = Math.sqrt(R());
         if (S.ice > 0.5) glaze.push({ x, z, a: 1, r: between(1, 2.5) * u });
         else {
-          drops.push({ x, z, r: between(2, 4) * u, a: 1, big: R() < 0.15 });
+          const big = R() < 0.15 + S.storm * 0.25;
+          drops.push({ x, z, r: between(2, 4) * u, a: 1, big, rings: big ? 2 + Math.floor(R() * 2) : 1, life: big ? between(0.9, 1.4) : between(0.5, 0.8) });
           if (z > 0.55 && R() < 0.5) plunges.push({ x: x + between(-3, 3) * u, y: ceilY(L, z) + 4 * u, top: ceilY(L, z), vy: between(70, 170) * u * z, r: between(1.2, 3) * u * sizeAt(z), a: 1 });
         }
       }
@@ -264,10 +355,17 @@ export function createReefWeather() {
       if (S.storm > 0.5) {
         nextBolt -= dt;
         if (nextBolt <= 0) {
-          nextBolt = between(7, 20);
+          nextBolt = between(25, 70);
           flashQ = [0, 0.09, 0.22 + R() * 0.1].map((d, i) => ({ at: d, v: [1, 0.55, 0.8][i] }));
-          bolt = { x: between(0.15, 0.85) * W, seed: Math.floor(R() * 1e6), a: 1 };
-          thunderIn = between(0.5, 1.4);
+          // it strikes near Drip, a little to one side, down into the water behind him
+          const near = L.dripX != null ? L.dripX + (R() < 0.5 ? -1 : 1) * between(140, 320) * u : between(0.2, 0.8) * W;
+          const maxX = Math.min(W - 40 * u, (L.pipeX || W) - 160 * u);
+          const x0 = clamp(near + between(-120, 120) * u, 40 * u, maxX);
+          const x1 = clamp(near + between(-60, 60) * u, 40 * u, maxX);
+          const y1 = (L.ground || L.H * 0.8) - between(150, 260) * u;
+          bolt = { x: x1, y: y1, lines: makeBolt(x0, -20 * u, x1, y1, u, R), a: 1, age: 0 };
+          lastStrike = clock;
+          thunderIn = 0.12;
           if (current) current.burst(R(), 0.6, 0.3);
         }
       }
@@ -277,10 +375,15 @@ export function createReefWeather() {
       }
       flashQ = flashQ.filter((f) => f.at > 0);
       flash = Math.max(0, flash - dt * 4.5);
-      if (bolt) bolt.a = Math.max(0, bolt.a - dt * 3);
+      if (bolt) {
+        bolt.age += dt;
+        // flickers with the flash pulses, then fades
+        bolt.a = bolt.age < 0.4 ? 0.55 + 0.45 * Math.min(1, flash * 1.4) : Math.max(0, 1 - (bolt.age - 0.4) * 3.2);
+        if (bolt.a <= 0) bolt = null;
+      }
       if (thunderIn > 0) {
         thunderIn -= dt;
-        if (thunderIn <= 0) events.push('surprise');
+        if (thunderIn <= 0) events.push('flinch');
       }
       void t;
       return events;
@@ -408,8 +511,8 @@ export function createReefWeather() {
         g.save();
         for (let i = drops.length - 1; i >= 0; i--) {
           const d = drops[i];
-          d.a -= dt * 1.5;
-          d.r += dt * (d.big ? 50 : 34) * u;
+          d.a -= dt / d.life;
+          d.r += dt * (d.big ? 62 : 36) * u;
           if (d.a <= 0) {
             drops.splice(i, 1);
             continue;
@@ -422,10 +525,13 @@ export function createReefWeather() {
           g.beginPath();
           g.ellipse(d.x, yy, d.r * sz, d.r * sz * (0.16 + d.z * 0.14), 0, 0, TAU);
           g.stroke();
-          if (d.big && d.r > 10 * u) {
-            g.strokeStyle = `rgba(255,255,255,${0.35 * a})`;
+          // big drops send out a set of rings, each fainter than the last
+          for (let k = 1; k < d.rings; k++) {
+            const rr = d.r - k * 11 * u;
+            if (rr < 3 * u) break;
+            g.strokeStyle = `rgba(255,255,255,${(0.5 - k * 0.12) * a})`;
             g.beginPath();
-            g.ellipse(d.x, yy, d.r * sz * 0.55, d.r * sz * 0.55 * (0.16 + d.z * 0.14), 0, 0, TAU);
+            g.ellipse(d.x, yy, rr * sz, rr * sz * (0.16 + d.z * 0.14), 0, 0, TAU);
             g.stroke();
           }
           if (d.a > 0.75) {
@@ -481,10 +587,21 @@ export function createReefWeather() {
       const { W, H, u } = L;
       g.save();
       // gloom under heavy cloud, rain and storms
-      const gloom = clamp(S.rain * 0.55 + S.storm * 0.4 + S.grey * 0.25 + S.snow * 0.2) * (1 - o.dark * 0.6);
+      const gloom = clamp(S.rain * 0.55 * (1 - S.storm * 0.6) + S.grey * 0.25 * (1 - S.storm) + S.snow * 0.2) * (1 - o.dark * 0.6);
       if (gloom > 0.01) {
         g.globalCompositeOperation = 'multiply';
         g.fillStyle = `rgba(140,160,182,${gloom * 0.6})`;
+        g.fillRect(0, 0, W, H);
+      }
+      // a storm: deep steel blue, heavy at the edges
+      if (S.storm > 0.01) {
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = `rgba(60,100,175,${0.45 * S.storm})`;
+        g.fillRect(0, 0, W, H);
+        const vg = g.createRadialGradient(W * 0.5, H * 0.55, H * 0.25, W * 0.5, H * 0.55, Math.max(W, H) * 0.75);
+        vg.addColorStop(0, 'rgba(255,255,255,1)');
+        vg.addColorStop(1, `rgba(60,75,110,${1 - 0.55 * S.storm})`);
+        g.fillStyle = vg;
         g.fillRect(0, 0, W, H);
       }
       // ice: cooler, dimmer light (a bitter day is bluer still)
@@ -514,31 +631,11 @@ export function createReefWeather() {
       if (flash > 0.01) {
         g.globalCompositeOperation = 'screen';
         const lg = g.createLinearGradient(0, 0, 0, H);
-        lg.addColorStop(0, `rgba(225,235,255,${0.85 * flash})`);
-        lg.addColorStop(0.5, `rgba(200,215,255,${0.35 * flash})`);
-        lg.addColorStop(1, `rgba(200,215,255,${0.15 * flash})`);
+        lg.addColorStop(0, `rgba(170,205,255,${0.7 * flash})`);
+        lg.addColorStop(0.5, `rgba(120,165,255,${0.3 * flash})`);
+        lg.addColorStop(1, `rgba(120,165,255,${0.1 * flash})`);
         g.fillStyle = lg;
         g.fillRect(0, 0, W, H);
-      }
-      if (bolt && bolt.a > 0.02) {
-        g.globalCompositeOperation = 'lighter';
-        const r = rng(bolt.seed);
-        g.strokeStyle = `rgba(230,240,255,${0.5 * bolt.a})`;
-        g.lineWidth = 3 * u;
-        g.shadowColor = 'rgba(180,200,255,0.9)';
-        g.shadowBlur = 18 * u;
-        g.beginPath();
-        let x = bolt.x;
-        let y = -10 * u;
-        g.moveTo(x, y);
-        // seen through the surface, smeared by the water: short and wobbly
-        while (y < L.surfaceY + 130 * u) {
-          x += (r() - 0.5) * 40 * u;
-          y += (8 + r() * 14) * u;
-          g.lineTo(x, y);
-        }
-        g.stroke();
-        g.shadowBlur = 0;
       }
       g.restore();
     },

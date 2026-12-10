@@ -20,6 +20,7 @@ import { nextChange } from '../companion.js';
 import { createRoomCooler } from '../worlds/room.js';
 import { createAquariumDesk } from '../worlds/aquarium4.js';
 import { createWalker } from '../worlds/walker.js';
+import { createShelter } from '../worlds/shelter.js';
 import { speechBubble } from '../worlds/common.js';
 import { fmtMins } from '../util.js';
 import { miniDrip } from '../ui.js';
@@ -998,7 +999,7 @@ export default function createPet() {
   }
 
   function brainAct(name) {
-    const dur = { wave: 2.6, dance: 3.6, look: 2.4, wink: 1.6, surprise: 1.1, yawn: 2.6 }[name];
+    const dur = { wave: 2.6, dance: 3.6, look: 2.4, wink: 1.6, surprise: 1.1, yawn: 2.6, flinch: 1.5, sigh: 2.0 }[name];
     if (!dur || (action && action.name === name)) return;
     hop = null;
     toy = null;
@@ -1075,12 +1076,17 @@ export default function createPet() {
   // the sand, the kelp). The world and his hops are drawn here; Drip himself is drawn
   // bare into a sprite box that the walker places, squashes and shadows.
   let reef = null;
+  // a startle: his hat flies off and lands back on, droplets fly off him
+  const hatPop = { y: 0, vy: 0, rot: 0, vr: 0, on: false };
+  const spray = []; // { x, y, vx, vy, a, r, bubble }
+  let sighBubble = -1;
   let lastMood = null;
   const REEF_TOP = 200;
   function renderReef(g, env) {
     const R = reef || (reef = {
       world: createAquariumDesk({ compact: true }),
       walker: createWalker(),
+      shelter: createShelter(),
       box: document.createElement('canvas'),
       speech: { text: '', alpha: 0, headY: 0 },
       placed: false,
@@ -1091,7 +1097,10 @@ export default function createPet() {
     const L = R.world.layout(640, 640, dpr);
     const gone = !!(env.away && env.away.gone);
     const sleeping = lastMood === 'sleep';
-    const spot = sleeping ? 'bed' : 'middle';
+    const D0 = R.walker.D;
+    const cover = R.shelter.step(env.dt, { want: !!R.world.wantHide && R.walker.here, atBed: D0.phase === 'here' && D0.target === 'bed' });
+    if (cover.act) self.act(cover.act);
+    const spot = sleeping || cover.spot ? 'bed' : 'middle';
     if (!R.placed) {
       if (!gone) R.walker.place(L, spot);
       R.placed = true;
@@ -1099,9 +1108,12 @@ export default function createPet() {
     const travel = R.walker.step(env.dt, L, R.world, { want: gone ? 'gone' : 'here', spot });
     const D = R.walker.D;
     const inBed = sleeping && D.phase === 'here' && D.target === 'bed';
-    const wenv = { ...env, travel, drip: { ...R.walker.info(L), doing: inBed ? 'nap' : env.doing ? env.doing.kind : null } };
+    const wenv = { ...env, travel, drip: { ...R.walker.info(L), doing: cover.inside ? 'hide' : inBed ? 'nap' : env.doing ? env.doing.kind : null, peek: cover.hide.peek } };
     R.world.back(g, wenv, L);
-    for (const ev of L.events) self.act(ev);
+    for (const ev of L.events) {
+      self.act(ev);
+      if (ev === 'flinch') R.walker.kick(1.2);
+    }
 
     const S = L.scale;
     const px = Math.ceil(640 * S * dpr);
@@ -1119,8 +1131,8 @@ export default function createPet() {
       const k = 260 * L.u;
       lookAt = [clamp((L.lookAt.x - D.x) / k, -1, 1) * 11, clamp((L.lookAt.y - wenv.drip.headY) / k, -1, 1) * 7];
     }
-    self.render(bg, { ...env, away: null, bare: true, hud: false, stay: true, noShadow: true, indoors: false, underwater: true, lookAt, speechOut: R.speech });
-    R.walker.draw(g, R.box, L, env.dt, { top: REEF_TOP, noShadow: inBed });
+    self.render(bg, { ...env, away: null, bare: true, hud: false, stay: true, noShadow: true, indoors: false, underwater: true, lookAt, speechOut: R.speech, hide: cover.hide, doing: cover.inside ? null : env.doing });
+    R.walker.draw(g, R.box, L, env.dt, { top: REEF_TOP, noShadow: inBed || cover.inside, tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
     R.world.front(g, wenv, L);
 
     // words and the little meters, full size on top of the water
@@ -1138,8 +1150,18 @@ export default function createPet() {
     /** React to something in his world: 'wave', 'surprise', 'dance', 'wink', 'look'. */
     act(name) {
       if (action && action.name === name) return;
-      const dur = { wave: 2.6, dance: 3.6, look: 2.4, wink: 1.6, surprise: 1.1, yawn: 2.6 }[name];
+      const dur = { wave: 2.6, dance: 3.6, look: 2.4, wink: 1.6, surprise: 1.1, yawn: 2.6, flinch: 1.5, sigh: 2.0 }[name];
       if (!dur) return;
+      if (name === 'flinch') {
+        Object.assign(hatPop, { y: 0, vy: -760, rot: 0, vr: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 3), on: true });
+        for (let k = 0; k < 8; k++) {
+          const a = -Math.PI / 2 + (k / 7 - 0.5) * 3.0 + (Math.random() - 0.5) * 0.3;
+          const v = 300 + Math.random() * 200;
+          spray.push({ x: Math.cos(a) * 135, y: -120 + Math.sin(a) * 125, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, a: 1.25, r: 13 + Math.random() * 7 });
+        }
+        speak(['Eep!', 'Yikes!', 'Whoa!'][Math.floor(Math.random() * 3)], 1.8);
+      }
+      if (name === 'sigh') sighBubble = 0.45;
       hop = null;
       toy = null;
       action = { name, t: 0, dur };
@@ -1306,6 +1328,14 @@ export default function createPet() {
       } else if (action && action.name === 'surprise') {
         const p = action.t / 0.6;
         jumpY = p < 1 ? -Math.sin(p * Math.PI) * 40 : 0;
+      } else if (action && action.name === 'flinch') {
+        // a split-second crouch, then he jolts straight up and drops back
+        const at = action.t;
+        jumpY = at < 0.06 ? (at / 0.06) * 8 : at < 0.56 ? -Math.sin(((at - 0.06) / 0.5) * Math.PI) * 74 : 0;
+      } else if (action && action.name === 'sigh') {
+        // all the air goes out of him, and he settles
+        const at = action.t / action.dur;
+        jumpY = Math.sin(Math.min(1, at * 1.6) * Math.PI) * 7;
       } else {
         jumpY += (0 - jumpY) * ease(dt, 12);
         facing += (0 - facing) * ease(dt, 3);
@@ -1599,6 +1629,16 @@ export default function createPet() {
       }
       if (act === 'yawn') aL = aR = 2.2 + Math.sin(action.t * 2) * 0.3;
       if (act === 'surprise') aL = aR = 2.0;
+      if (act === 'flinch') {
+        const k = Math.max(0, 1 - Math.max(0, action.t - 0.7) / 0.6);
+        aL = aR = -0.2 + (2.05 + Math.sin(t * 34) * 0.12 - -0.2) * k;
+      }
+      if (act === 'sigh') aL = aR = -0.35;
+      if (env.hide && env.hide.k > 0.3 && !act) {
+        // arms hugged in, shaking
+        aL = aR = -0.75 + Math.sin(t * 31) * 0.06;
+        armsFront = true;
+      }
       if (act === 'build') aL = 1.0 + Math.sin(t * 10) * 0.35;
       if (hop) aL = aR = 1.0;
       if (umbrellaUp) aR = 2.75; // holding the umbrella
@@ -1725,7 +1765,7 @@ export default function createPet() {
       } else if (mood === 'sleep') {
         closedArc(-ex, ey, false);
         closedArc(ex, ey, false);
-      } else if (sipping || (!drinking && (mood === 'stretch' || dancing || act === 'yawn'))) {
+      } else if (sipping || (!drinking && (mood === 'stretch' || dancing || act === 'yawn' || (act === 'sigh' && action.t > 0.25 && action.t < 1.5)))) {
         closedArc(-ex, ey, true);
         closedArc(ex, ey, true);
       } else if (mood === 'gaming' && !drinking) {
@@ -1738,7 +1778,7 @@ export default function createPet() {
         }
       } else {
         const lid = mood === 'busy' ? 0.38 : mood === 'drowsy' ? 0.55 : mood === 'hot' ? 0.45 : mood === 'tired' ? 0.5 : 0;
-        const big = act === 'surprise' ? 1.25 : act === 'look' ? 1.12 : 1;
+        const big = act === 'flinch' ? 1.4 : act === 'surprise' ? 1.25 : act === 'look' ? 1.12 : env.hide && env.hide.k > 0.3 ? 1.18 : 1;
         for (const s of [-1, 1]) {
           if (act === 'wink' && s === 1) {
             closedArc(s * ex, ey, true);
@@ -1802,6 +1842,22 @@ export default function createPet() {
         g.beginPath();
         g.ellipse(0, my, sipping ? 5 : 7, sipping ? 5 : 6, 0, 0, TAU);
         g.fill();
+      } else if (act === 'flinch' || (act === 'sigh' && action.t < 1.0)) {
+        // a little round "o": shock, or blowing the breath out
+        const o = act === 'flinch' ? 7.5 : 4 + Math.sin(Math.min(1, action.t / 0.9) * Math.PI) * 6;
+        g.beginPath();
+        g.ellipse(0, my, o * 0.8, o, 0, 0, TAU);
+        g.fill();
+      } else if (env.hide && env.hide.k > 0.3) {
+        // a wobbly, worried mouth
+        g.lineWidth = 4.5;
+        g.beginPath();
+        for (let k = 0; k <= 8; k++) {
+          const xx = -16 + k * 4;
+          const yy = my + Math.sin(k * 1.6 + t * 22) * 2.2;
+          k ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
+        }
+        g.stroke();
       } else if (act === 'yawn' || act === 'surprise') {
         const o = act === 'yawn' ? 8 + Math.sin(Math.min(1, action.t / action.dur) * Math.PI) * 9 : 9;
         g.beginPath();
@@ -1925,8 +1981,82 @@ export default function createPet() {
       else if (care.outfit) hat = care.outfit;
       else if (cold) hat = 'beanie';
       if (!hat && props.shown === 'controller' && pose.k > 0.5) hat = 'headphones';
+      // the hat: flies off when he startles, tumbles, and lands back on his head
+      if (hatPop.on) {
+        hatPop.vy += 2400 * dt;
+        hatPop.y += hatPop.vy * dt;
+        hatPop.rot += hatPop.vr * dt;
+        if (hatPop.y >= 0 && hatPop.vy > 0) {
+          hatPop.y = 0;
+          hatPop.vy *= -0.28;
+          hatPop.vr *= -0.4;
+          hatPop.rot *= 0.4;
+          if (Math.abs(hatPop.vy) < 60) Object.assign(hatPop, { vy: 0, rot: 0, on: false });
+        }
+      }
+      if (hatPop.on || hatPop.y) {
+        g.save();
+        g.translate(0, -230 + hatPop.y);
+        g.rotate(hatPop.rot * 0.12);
+        g.translate(0, 230);
+      }
       if (hat) drawHat(g, hat, t);
       else drawBeret(g, bk);
+      if (hatPop.on || hatPop.y) g.restore();
+      // droplets thrown off by a startle, and the bubble of a big relieved sigh
+      if (sighBubble >= 0 && act === 'sigh' && action.t >= sighBubble) {
+        spray.push({ x: 4, y: my - 6, vx: 30, vy: -120, a: 1, r: 16, bubble: true });
+        sighBubble = -1;
+      }
+      for (let k = spray.length - 1; k >= 0; k--) {
+        const d = spray[k];
+        if (d.bubble) {
+          d.vy -= 40 * dt;
+          d.x += (d.vx + Math.sin(t * 5) * 20) * dt;
+          d.r += 6 * dt;
+        } else {
+          d.vx *= 1 - dt * 2.4; // water drag
+          d.vy = d.vy * (1 - dt * 2.4) + 500 * dt;
+          d.x += d.vx * dt;
+        }
+        d.y += d.vy * dt;
+        d.a -= dt * (d.bubble ? 0.45 : 1.0);
+        if (d.a <= 0) {
+          spray.splice(k, 1);
+          continue;
+        }
+        g.save();
+        g.globalAlpha = Math.min(1, d.a);
+        if (d.bubble) {
+          g.strokeStyle = 'rgba(235,250,255,0.9)';
+          g.lineWidth = 3;
+          g.beginPath();
+          g.arc(d.x, d.y, d.r, 0, TAU);
+          g.stroke();
+          g.fillStyle = 'rgba(255,255,255,0.8)';
+          g.beginPath();
+          g.arc(d.x - d.r * 0.35, d.y - d.r * 0.35, d.r * 0.28, 0, TAU);
+          g.fill();
+        } else {
+          // a teardrop pointing the way it flies
+          g.translate(d.x, d.y);
+          g.rotate(Math.atan2(d.vy, d.vx) + Math.PI / 2);
+          g.fillStyle = '#5cc8ff';
+          g.strokeStyle = 'rgba(255,255,255,0.9)';
+          g.lineWidth = 2.5;
+          g.beginPath();
+          g.moveTo(0, d.r * 1.6);
+          g.bezierCurveTo(d.r * 0.9, d.r * 0.4, d.r, -d.r * 0.6, 0, -d.r);
+          g.bezierCurveTo(-d.r, -d.r * 0.6, -d.r * 0.9, d.r * 0.4, 0, d.r * 1.6);
+          g.fill();
+          g.stroke();
+          g.fillStyle = 'rgba(255,255,255,0.85)';
+          g.beginPath();
+          g.arc(-d.r * 0.3, -d.r * 0.2, d.r * 0.25, 0, TAU);
+          g.fill();
+        }
+        g.restore();
+      }
 
       // umbrella in the raised right hand
       if (umbrellaUp) {
@@ -2110,7 +2240,7 @@ export default function createPet() {
           say = null;
           quiet = 14 + Math.random() * 22;
         }
-      } else if (!urgent && mood !== 'sleep' && !(env.doing && (env.doing.quiet || env.doing.flow))) {
+      } else if (!urgent && mood !== 'sleep' && !(env.hide && env.hide.k > 0.2) && !(env.doing && (env.doing.quiet || env.doing.flow))) {
         quiet -= dt;
         if (quiet <= 0) speak(pick(chatter(env, mood, ds, care)), 6);
       }

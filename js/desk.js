@@ -16,6 +16,7 @@ import { createFx } from './worlds/fx.js';
 import { createRoomDesk } from './worlds/room.js';
 import { book, noticeBoard, speechBubble, wateringCan } from './worlds/common.js';
 import { weatherPanel } from './worlds/weatherpanel.js';
+import { createShelter } from './worlds/shelter.js';
 const TOP = 200; // extra space above Drip in his sprite box
 
 const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
@@ -24,7 +25,7 @@ const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
  * Start the desktop on a canvas. `getSettings` returns current settings; `applySettings`
  * is called with newer settings from the hub. `size()` returns { W, H } in CSS pixels.
  */
-export function startDesk(canvas, { hub, getSettings, applySettings, size, timeOffset = () => 0, forcePeek = false }) {
+export function startDesk(canvas, { hub, getSettings, applySettings, size, timeOffset = () => 0, forcePeek = false, still = false }) {
   const g = canvas.getContext('2d', { alpha: false });
   const brain = createBrain(hub, { getSettings, applySettings });
   const pet = createPet();
@@ -51,6 +52,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     fx = null; // no WebGL2: the plain picture is fine
   }
   const walker = createWalker();
+  const shelter = createShelter();
   const speech = { text: '', alpha: 0, headY: 0 };
   let t = 0;
   let last = performance.now();
@@ -91,13 +93,21 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     // keeping you company (no cooler): front and centre, doing what you do
     let spotKey = env.doing ? 'middle' : act ? act.spot : 'middle';
     if (!L.spots[spotKey]) spotKey = 'middle';
+    // lightning: he takes cover in his clam until the storm quiets down
+    const D0 = walker.D;
+    const cover = shelter.step(dt, { want: !!world.wantHide && walker.here, atBed: D0.phase === 'here' && D0.target === 'bed' });
+    if (cover.spot && L.spots[cover.spot]) spotKey = cover.spot;
+    if (cover.act) pet.act(cover.act);
     env.travel = walker.step(dt, L, world, { want: brain.where === 'desk' ? 'here' : 'gone', spot: spotKey });
     const D = walker.D;
-    const doing = D.phase === 'here' && act && !env.doing ? act.id : null;
-    env.drip = { ...walker.info(L), doing };
+    const doing = cover.inside ? 'hide' : D.phase === 'here' && act && !env.doing ? act.id : null;
+    env.drip = { ...walker.info(L), doing, peek: cover.hide.peek };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     world.back(g, env, L);
-    for (const ev of L.events || []) pet.act(ev);
+    for (const ev of L.events || []) {
+      pet.act(ev);
+      if (ev === 'flinch') walker.kick(1.2);
+    }
 
     // ---- draw Drip (the same Drip as the cooler's, without his tank) ----
     const S = L.scale;
@@ -127,6 +137,8 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       indoors: !!world.indoors,
       underwater: world.id === 'aquarium',
       forceMood: doing === 'nap' ? 'sleep' : null,
+      hide: cover.hide,
+      doing: cover.inside ? null : env.doing,
       speechOut: speech,
       companion: env.companion,
     };
@@ -135,7 +147,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       if (walker.here) pet.say(brain.say.text, 5);
     }
     pet.render(bg, petEnv);
-    walker.draw(g, box, L, dt, { top: TOP, noShadow: doing === 'read' || doing === 'nap' });
+    walker.draw(g, box, L, dt, { top: TOP, noShadow: doing === 'read' || doing === 'nap' || doing === 'hide', tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
     // props in front of / beside him
     if (doing === 'garden') {
       g.save();
@@ -247,14 +259,22 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     }
     requestAnimationFrame(raf);
   }
-  requestAnimationFrame(raf);
+  if (!still) requestAnimationFrame(raf);
   // Keep living if the window is hidden and animation frames stop (the brain must run).
-  setInterval(() => {
+  if (!still) setInterval(() => {
     if (performance.now() - lastFrame > 900) {
       frame(performance.now());
       lastFrame = performance.now();
     }
   }, 500);
 
-  return { brain };
+  // previews: step time by hand, frame by frame
+  let fakeNow = performance.now();
+  const advance = (secs, fps = 30) => {
+    for (let i = 0; i < Math.round(secs * fps); i++) {
+      fakeNow += 1000 / fps;
+      frame(fakeNow);
+    }
+  };
+  return { brain, advance, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
 }

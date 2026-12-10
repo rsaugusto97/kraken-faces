@@ -206,7 +206,11 @@ export function createWalker() {
      * Draw him from his sprite box (rendered by the pet at scale S, with `top` units spare
      * above), with his shadow on the ground. `noShadow` for spots where he sits on something.
      */
-    draw(g, box, L, dt, { top = 0, noShadow = false } = {}) {
+    /** A jolt to his jelly: + stretches him tall (a startle), - squashes (a landing). */
+    kick(v) {
+      jelly.impulse(v);
+    },
+    draw(g, box, L, dt, { top = 0, noShadow = false, tremble = 0, crouch = 0, sink = 0, clipY = null } = {}) {
       if (!walker.visible) return;
       const S = L.scale;
       let sx = 1;
@@ -234,9 +238,19 @@ export function createWalker() {
         sy = jelly.sy;
         lean = jelly.lean;
       }
+      // hunkered down and shivering (hiding from a storm, or bitter cold)
+      sx *= 1 + crouch * 0.07;
+      sy *= 1 - crouch * 0.1;
+      const jit = tremble ? (Math.sin(performance.now() * 0.09) * 0.6 + Math.sin(performance.now() * 0.157) * 0.4) * tremble * 3.2 * L.u : 0;
       if (!noShadow && walker.here) shadow(g, D, L, sx);
       g.save();
-      g.translate(D.x, D.y);
+      // tucked down inside something (his clam): sunk, and cut off below its rim
+      if (clipY != null) {
+        g.beginPath();
+        g.rect(D.x - 400 * L.u, D.y - 900 * L.u, 800 * L.u, clipY - (D.y - 900 * L.u));
+        g.clip();
+      }
+      g.translate(D.x + jit, D.y + sink);
       g.transform(1, 0, lean, 1, 0, 0); // his tip trails behind
       g.scale(sx * sc, sy * sc);
       g.drawImage(box, -320 * S, -(574 + top) * S, 640 * S, (640 + top) * S);

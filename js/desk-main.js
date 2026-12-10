@@ -34,4 +34,4 @@ const applySettings = (s) => {
 
 const canvas = document.getElementById('desk');
 const size = () => ({ W: window.innerWidth || 1280, H: window.innerHeight || 720, dpr: Math.min(2, window.devicePixelRatio || 1) });
-fontReady.then(() => startDesk(canvas, { hub: connectHub(), getSettings: () => settings, applySettings, size, timeOffset: () => offset, forcePeek: q.get('peek') === '1' }));
+fontReady.then(() => (window.__desk = startDesk(canvas, { hub: connectHub(), getSettings: () => settings, applySettings, size, timeOffset: () => offset, forcePeek: q.get('peek') === '1', still: q.get('still') === '1' })));

@@ -17,7 +17,7 @@ import { createReefWeather } from './reefweather.js';
 
 const C = {
   top: hex('#5cc8f0'), mid: hex('#1f86c6'), deep: hex('#0b3d78'),
-  nightTop: hex('#12306a'), nightDeep: hex('#030c26'), stormTop: hex('#4d7a96'),
+  nightTop: hex('#12306a'), nightDeep: hex('#030c26'), stormTop: hex('#33679c'),
   dusk: hex('#ff9d8a'),
 };
 
@@ -836,6 +836,7 @@ export function createAquariumDesk(opts = {}) {
 
   const world = {
     wx,
+    wantHide: false,
     id: 'aquarium',
     indoors: false,
     hasTube: true,
@@ -900,8 +901,11 @@ export function createAquariumDesk(opts = {}) {
         }
       }
       // the weather up top: rain, snow, ice, wind and lightning (thunder makes him jump)
+      L.dripX = drip && drip.visible ? drip.x : null;
       for (const ev of wx.step(dt, o.w, o, L, t, current)) L.events.push(ev);
       L.gloom = wx.gloom;
+      // lightning nearby: he wants to be safe in his clam until it's been quiet a while
+      world.wantHide = wx.state.storm > 0.5 && wx.sinceStrike < 18;
       L.wx = wx.state;
       current.step(dt);
       const curAt = (x) => current.at(x / W);
@@ -1120,6 +1124,8 @@ export function createAquariumDesk(opts = {}) {
         g.drawImage(cache.midNight, 0, 0, W, H);
         g.restore();
       }
+      // lightning, striking down through the water behind him
+      wx.drawBolt(g, L);
       // fog between the middle and Drip's mound
       const fg = g.createLinearGradient(0, H * 0.5, 0, H * 0.85);
       fg.addColorStop(0, 'rgba(120,200,235,0)');
@@ -1216,7 +1222,10 @@ export function createAquariumDesk(opts = {}) {
       {
         const b = L.spots.bed;
         const asleep = drip && drip.visible && drip.doing === 'nap' && Math.abs(drip.x - b.x) < 30 * u;
-        clamOpen += ((asleep ? 0.55 + Math.sin(t * 0.9) * 0.05 : 1) - clamOpen) * Math.min(1, dt * 1.5);
+        const hiding = drip && drip.visible && drip.doing === 'hide' && Math.abs(drip.x - b.x) < 30 * u;
+        // hiding from a storm: the lid pulled low and shaking, lifting when he peeks out
+        const lid = asleep ? 0.55 + Math.sin(t * 0.9) * 0.05 : hiding ? 0.5 + (drip.peek || 0) * 0.22 + Math.sin(t * 29) * 0.012 : 1;
+        clamOpen += (lid - clamOpen) * Math.min(1, dt * (hiding ? 4 : 1.5));
         clamBack(g, b.x, b.y + 8 * u, u, t, { open: clamOpen, dark: o.dark });
       }
       // a pink anemone and a purple soft coral: they pull in when Drip bounds past, and glow at night
