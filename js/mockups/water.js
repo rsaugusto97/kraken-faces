@@ -15,8 +15,10 @@ import { sys, setSys } from '../monitor.js';
 import { dayStatus } from '../schedule.js';
 import { book, wateringCan } from '../worlds/common.js';
 import { clamp } from '../util.js';
-import { createFx } from './fx.js';
+import { createFx } from '../worlds/fx.js';
+import { createJelly, createHopper } from '../motion.js';
 import { DOING as ACTS } from '../mind/react.js';
+const TOP = 200; // extra space above Drip in his sprite box
 const ACT = new URLSearchParams(location.search).get('act');
 
 const q = new URLSearchParams(location.search);
@@ -54,6 +56,10 @@ const bg = box.getContext('2d');
 const home = { garden: Number(q.get('garden') || 0.6), watered: 0 };
 
 const SPEED = Number(q.get('speed') || 1);
+const jelly = createJelly();
+let hopper = null;
+let dripVx = 0;
+let landHit = 0;
 const TUBE = 1.25;
 const POP = 0.9;
 const HOP = 0.42;
@@ -115,11 +121,13 @@ function stepDrip(dt) {
       D.phase = 'walk';
       D.target = to;
       D.landed = true;
-      D.squash = 1;
+      landHit = 1;
+      jelly.impulse(-4.2); // a big splat after the fall
     }
   } else if (D.phase === 'walk') {
     const spot = s[D.target];
-    if (!D.hop) {
+    if (!hopper) hopper = createHopper({ height: 46 * u, secs: HOP });
+    if (!hopper.busy) {
       const dx = spot.x - D.x;
       if (Math.abs(dx) < 2 && Math.abs(spot.y - D.y) < 2) {
         if (D.target === 'hatch' && script === 'leave') {
@@ -133,19 +141,23 @@ function stepDrip(dt) {
         const step = Math.min(Math.abs(dx), 110 * u);
         const tx = D.x + Math.sign(dx) * step;
         const ty = Math.abs(dx) <= 110 * u ? spot.y : D.y + (spot.y - D.y) * (step / Math.abs(dx || 1));
-        D.hop = { fx: D.x, fy: D.y, tx, ty, p: 0 };
+        hopper.hop(D.x, D.y, tx, ty);
+        if (dx && Math.sign(dx) !== D.facing) jelly.nudge(-Math.sign(dx) * 1.2); // a turn swings his tip
         if (dx) D.facing = Math.sign(dx);
       }
     }
-    if (D.hop) {
-      const h = D.hop;
-      h.p = Math.min(1, h.p + dt / HOP);
-      D.x = h.fx + (h.tx - h.fx) * h.p;
-      D.y = h.fy + (h.ty - h.fy) * h.p - Math.sin(h.p * Math.PI) * 46 * u;
-      if (h.p >= 1) {
-        D.y = h.ty;
-        D.hop = null;
-        D.squash = 0.6;
+    if (hopper.busy) {
+      const h = hopper.step(dt, D.x, D.y);
+      D.x = h.x;
+      D.y = h.y;
+      D.hop = h.airborne || h.crouching ? h : null;
+      D.rest = h.rest;
+      dripVx = h.vx;
+      if (h.events.includes('takeoff')) jelly.impulse(2.6);
+      if (h.events.includes('land')) {
+        jelly.impulse(-3.2);
+        D.landed = true;
+        landHit = 0.6;
       }
     }
   } else if (D.phase === 'dive') {
@@ -201,18 +213,24 @@ function frame(dt) {
   const S = L.scale;
   const moving = D.phase === 'walk' && !!D.hop;
   env.travel = travel;
-  env.drip = { x: D.x, y: D.y, headY: D.y - 150 * L.u, visible, moving, landed: D.landed, doing: D.doing };
+  env.drip = { x: D.x, y: D.y, headY: D.y - 150 * L.u, visible, moving, landed: D.landed, impact: landHit, vx: dripVx, airborne: !!(D.hop && D.hop.airborne), doing: D.doing };
+  landHit = 0;
   if (D.doing === 'garden') home.garden = Math.min(1, home.garden + dt * 0.08);
   if (q.get('flash')) env.flash = Number(q.get('flash'));
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   world.back(g, env, L);
 
   for (const ev of L.events) pet.act(ev);
+  // room above his head for a hat when he stretches tall
   const px = Math.ceil(640 * S * dpr);
-  if (box.width !== px) box.width = box.height = px;
+  const py = Math.ceil((640 + TOP) * S * dpr);
+  if (box.width !== px || box.height !== py) {
+    box.width = px;
+    box.height = py;
+  }
   bg.setTransform(1, 0, 0, 1, 0, 0);
-  bg.clearRect(0, 0, px, px);
-  bg.setTransform(S * dpr, 0, 0, S * dpr, 0, 0);
+  bg.clearRect(0, 0, px, py);
+  bg.setTransform(S * dpr, 0, 0, S * dpr, 0, TOP * S * dpr);
   let lookAt = null;
   if (L.lookAt) {
     const k = 260 * L.u;
@@ -248,15 +266,14 @@ function frame(dt) {
       sx = 1 - 0.18 * k;
       sy = 1 + 0.25 * k;
       sc = 1 - 0.65 * Math.max(0, p * 2.2 - 1.2);
-    } else if (D.squash > 0) {
-      const k = Math.sin(D.squash * Math.PI) * 0.22 * (D.squash > 0.5 ? 1 : 0.6);
-      sx = 1 + k;
-      sy = 1 - k;
-    } else if (moving) {
-      const k = Math.sin(D.hop.p * Math.PI) * 0.1;
-      sx = 1 - k;
-      sy = 1 + k;
+    } else {
+      // walking about: the jelly springs do the squash, stretch and wobble
+      jelly.step(dt, { rest: D.rest || 1, vx: dripVx / L.u });
+      sx = jelly.sx;
+      sy = jelly.sy;
     }
+    D.rest = 1;
+    dripVx *= 0.8;
     // shadow on the sand: stays on the ground, shrinks and fades as he rises
     const floorY = L.groundAt ? L.groundAt(D.x) + 10 * L.u : L.ground;
     const lift = Math.max(0, floorY - D.y);
@@ -269,8 +286,9 @@ function frame(dt) {
     }
     g.save();
     g.translate(D.x, D.y);
+    if (D.phase === 'here' || D.phase === 'walk') g.transform(1, 0, jelly.lean, 1, 0, 0); // his tip trails behind
     g.scale(sx * sc, sy * sc);
-    g.drawImage(box, -320 * S, -574 * S, 640 * S, 640 * S);
+    g.drawImage(box, -320 * S, -(574 + TOP) * S, 640 * S, (640 + TOP) * S);
     g.restore();
   }
   if (D.phase === 'here' && D.doing === 'garden') {

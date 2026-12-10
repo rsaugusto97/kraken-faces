@@ -12,6 +12,7 @@ import { drawFish, glow, surface } from './aquarium2.js';
 import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
 import { giantKelp } from './kelp.js';
 import { createSeaLife } from './sealife.js';
+import { createCurrent, spring } from '../motion.js';
 
 const C = {
   top: hex('#5cc8f0'), mid: hex('#1f86c6'), deep: hex('#0b3d78'),
@@ -648,6 +649,11 @@ export function createAquariumDesk(opts = {}) {
   const bokeh = [];
   const snow = [];
   const kelpLean = [];
+  const kelpS = []; // springs: the near kelp sways with the water Drip pushes
+  const tuftS = new Map(); // springs per plant blade
+  const current = createCurrent(140); // the water's sideways flow, stirred by Drip
+  const trail = []; // bubbles off Drip as he hops
+  const rings = []; // sand rings where he lands
   const prints = [];
   let anemR = 0;
   const plank = [];
@@ -752,6 +758,21 @@ export function createAquariumDesk(opts = {}) {
       L.events = [];
       L.lookAt = null;
       const drip = env.drip;
+      // ---- the water moves with him: hopping pushes it along, a landing rushes it outward ----
+      if (drip && drip.visible) {
+        const xn = drip.x / W;
+        if (drip.vx) current.push(xn, (drip.vx / u) * dt * 0.012, 0.035);
+        if (drip.landed) {
+          const hit = drip.impact || 0.6;
+          current.burst(xn, 1.1 * hit, 0.04);
+          rings.push({ x: drip.x, y: drip.y + 6 * u, r: 30 * u, a: 0.35 * hit + 0.1 });
+        }
+        if (drip.airborne && Math.random() < dt * 22) {
+          trail.push({ x: drip.x + (Math.random() - 0.5) * 50 * u, y: drip.y - (60 + Math.random() * 110) * u, r: (2 + Math.random() * 4) * u, vy: -(40 + Math.random() * 40) * u, ph: Math.random() * TAU, a: 0.75 });
+        }
+      }
+      current.step(dt);
+      const curAt = (x) => current.at(x / W);
       const grey = clamp(o.cover * 0.3 + (o.kind === 'storm' ? 0.4 : 0) + (o.kind === 'rain' ? 0.15 : 0), 0, 0.75);
       const day = 1 - o.dark;
       // the light of the hour: rosy at dawn, golden late in the day, moonlit blue at night;
@@ -935,7 +956,9 @@ export function createAquariumDesk(opts = {}) {
           const kx = W * fx;
           const d = (kx - dripX) / (220 * u);
           const push = Math.abs(d) < 3 ? Math.sign(d || 1) * Math.exp(-d * d * 0.3) * (drip && drip.moving ? 1 : 0.5) : 0;
-          kelpLean[i] = (kelpLean[i] || 0) + (push - (kelpLean[i] || 0)) * Math.min(1, dt * 2.5);
+          // tall kelp is slow and heavy: it gives to the water and swings back past upright
+          const ks = kelpS[i] || (kelpS[i] = { x: 0, v: 0 });
+          kelpLean[i] = spring(ks, push * 0.35 + curAt(kx) * 1.6, 9, 2.2, dt);
           giantKelp(ng, kx, H * 0.86, H * fh, u * 1.15, { t, phase: fx * 4 + i * 0.7, lean: kelpLean[i], stalk, leaf, leafHi, bulb, width: 10 });
         });
         g.save();
@@ -948,7 +971,7 @@ export function createAquariumDesk(opts = {}) {
       g.save();
       for (const p of snow) {
         p.y += (3 + p.z * 9) * u * dt;
-        p.x += (Math.sin(t * 0.3 + p.ph) * 4 + 3) * u * dt;
+        p.x += (Math.sin(t * 0.3 + p.ph) * 4 + 3 + curAt(p.x) * (20 + p.z * 50)) * u * dt;
         if (p.y > H * 0.86) p.y = -5;
         if (p.x > W + 5) p.x = -5;
         g.fillStyle = `rgba(235,250,255,${(0.12 + p.z * 0.28) * (0.5 + day * 0.5)})`;
@@ -1027,7 +1050,13 @@ export function createAquariumDesk(opts = {}) {
         for (let k = 0; k < n; k++) {
           const bx = x + (k - n / 2) * 12 * u;
           const hh = h * (0.65 + ((k * 37) % 10) / 22);
-          const sway = Math.sin(t * 1.1 + ph + k * 0.7) * 12 * u + (k - n / 2) * 8 * u + (drip && drip.visible ? Math.sign(bx - drip.x) * Math.exp(-(((bx - drip.x) / (110 * u)) ** 2)) * (drip.moving ? 34 : 12) * u : 0);
+          // each blade is a little spring: the water Drip pushes bends it, it flicks back and
+          // wobbles; standing close leans it gently aside; short blades are stiffer
+          const key = Math.round(bx);
+          const bs = tuftS.get(key) || (tuftS.set(key, { x: 0, v: 0 }), tuftS.get(key));
+          const near = drip && drip.visible ? Math.sign(bx - drip.x) * Math.exp(-(((bx - drip.x) / (110 * u)) ** 2)) * 10 : 0;
+          const bend = spring(bs, near + curAt(bx) * 46, 40 * (90 / (hh / u + 40)), 3.2, dt);
+          const sway = Math.sin(t * 1.1 + ph + k * 0.7) * 12 * u + (k - n / 2) * 8 * u + bend * u;
           const base = gy(bx) + 10 * u;
           const lg = g.createLinearGradient(0, base - hh, 0, base);
           lg.addColorStop(0, cols[0]);
@@ -1052,8 +1081,8 @@ export function createAquariumDesk(opts = {}) {
       tuft(W * 0.665, 46 * u, 3, ['#a6f0b0', '#3a9a64'], 8);
       // a pink anemone and a purple soft coral: they pull in when Drip bounds past, and glow at night
       const nearDrip = (x, r) => drip && drip.visible && Math.abs(drip.x - x) < r * u;
-      anemR += ((nearDrip(W * 0.2, 230) && drip.moving ? 1 : 0) - anemR) * Math.min(1, dt * (anemR < 0.5 ? 6 : 0.8));
-      coralR += ((nearDrip(W * 0.77, 230) && drip.moving ? 1 : 0) - coralR) * Math.min(1, dt * (coralR < 0.5 ? 6 : 0.7));
+      anemR += (((nearDrip(W * 0.2, 230) && drip.moving) || Math.abs(curAt(W * 0.2)) > 0.35 ? 1 : 0) - anemR) * Math.min(1, dt * (anemR < 0.5 ? 6 : 0.8));
+      coralR += (((nearDrip(W * 0.77, 230) && drip.moving) || Math.abs(curAt(W * 0.77)) > 0.35 ? 1 : 0) - coralR) * Math.min(1, dt * (coralR < 0.5 ? 6 : 0.7));
       {
         const ax = W * 0.2;
         const ay = gy(ax) + 8 * u;
@@ -1207,7 +1236,8 @@ export function createAquariumDesk(opts = {}) {
       }
       for (const ev of life.events) L.events.push(ev);
       if (drip && drip.landed) {
-        for (let k = 0; k < 18; k++) {
+        const n = Math.round(8 + 22 * (drip.impact || 0.6));
+        for (let k = 0; k < n; k++) {
           const a = Math.PI + R0() * Math.PI;
           puffs.push({ x: drip.x + Math.cos(a) * 50 * u, y: drip.y - 4 * u, vx: Math.cos(a) * between(50, 140) * u, vy: Math.sin(a) * between(20, 80) * u, r: between(8, 18) * u, a: 0.55 });
         }
@@ -1224,9 +1254,46 @@ export function createAquariumDesk(opts = {}) {
           puffs.splice(i, 1);
           continue;
         }
+        p.vx += curAt(p.x) * 30 * u * dt;
         g.fillStyle = `rgba(255,245,225,${p.a})`;
         g.beginPath();
         g.arc(p.x, p.y, p.r, 0, TAU);
+        g.fill();
+      }
+      // a ring in the sand where he lands, spreading and fading
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i];
+        r.r += dt * 160 * u * (r.a + 0.3);
+        r.a -= dt * 0.55;
+        if (r.a <= 0) {
+          rings.splice(i, 1);
+          continue;
+        }
+        g.strokeStyle = `rgba(255,248,230,${r.a})`;
+        g.lineWidth = 3 * u;
+        g.beginPath();
+        g.ellipse(r.x, r.y, r.r, r.r * 0.18, 0, 0, TAU);
+        g.stroke();
+      }
+      // bubbles shaken off him in the air: they wobble up and pop
+      for (let i = trail.length - 1; i >= 0; i--) {
+        const b = trail[i];
+        b.vy -= 30 * u * dt;
+        b.y += b.vy * dt;
+        b.x += (Math.sin(t * 6 + b.ph) * 18 + curAt(b.x) * 60) * u * dt;
+        b.a -= dt * 0.5;
+        if (b.a <= 0 || b.y < 0) {
+          trail.splice(i, 1);
+          continue;
+        }
+        g.strokeStyle = `rgba(235,252,255,${b.a})`;
+        g.lineWidth = 1.6 * u;
+        g.beginPath();
+        g.arc(b.x, b.y, b.r, 0, TAU);
+        g.stroke();
+        g.fillStyle = `rgba(255,255,255,${b.a * 0.8})`;
+        g.beginPath();
+        g.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3, 0, TAU);
         g.fill();
       }
     },

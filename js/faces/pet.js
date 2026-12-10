@@ -20,6 +20,7 @@ import { nextChange } from '../companion.js';
 import { createRoomCooler } from '../worlds/room.js';
 import { fmtMins } from '../util.js';
 import { miniDrip } from '../ui.js';
+import { createJelly } from '../motion.js';
 import { createProps, stepProps, drawProp, drawShh, drawGlasses, drawBeret, drawBrush, drawPops } from './props.js';
 
 const BODY = {
@@ -858,6 +859,10 @@ export default function createPet() {
   const floaters = []; // hearts drifting up on Valentine's
   let sweatTimer = 0;
   const props = createProps(); // what he holds while doing things with you
+  const jel = createJelly(); // his soft body: shape changes spring and wobble
+  let prevX = null;
+  let prevLand = 0;
+  let wasAir = false;
   let pose = { k: 0 };
   let gk = 0; // glasses
   let bk = 0; // beret
@@ -1186,12 +1191,12 @@ export default function createPet() {
         if (!hop) {
           const dir = Math.sign(hopTarget - x);
           const to = Math.abs(hopTarget - x) < 56 ? hopTarget : x + dir * 52;
-          hop = { from: x, to, t: 0 };
+          hop = { from: x, to, t: -0.24 }; // a short crouch to wind up first
         }
         hop.t += dt / 0.5;
-        const p = Math.min(1, hop.t);
+        const p = clamp(hop.t, 0, 1);
         x = hop.from + (hop.to - hop.from) * p;
-        jumpY = -Math.sin(p * Math.PI) * 46;
+        jumpY = -4 * p * (1 - p) * 46; // a real arc: fast up, a hang, fast down
         facing += (Math.sign(hop.to - hop.from) - facing) * ease(dt, 10);
         if (p >= 1) {
           land = 1;
@@ -1451,15 +1456,25 @@ export default function createPet() {
         tilt = Math.sin(t * 7) * 0.12;
         bob = -Math.abs(Math.sin(t * 7)) * 14;
       }
-      if (hop || jumpY < -2) {
+      if (hop && hop.t < 0) {
+        bob = 0;
+        sy = 0.86; // crouching
+      } else if (hop || jumpY < -2) {
         bob = 0;
         sy = 1.08;
-        sx = 0.94;
       }
-      if (land > 0) {
-        sy = 1 - land * 0.14;
-        sx = 1 + land * 0.12;
-      }
+      // the jelly: a landing splats him and he wobbles back, a take-off stretches him,
+      // and his tip trails when he moves
+      const air = jumpY < -2;
+      if (air && !wasAir) jel.impulse(1.6);
+      wasAir = air;
+      if (land > prevLand + 0.5) jel.impulse(-2.6);
+      prevLand = land;
+      const vx = prevX == null ? 0 : (x - prevX) / Math.max(dt, 1e-3);
+      prevX = x;
+      jel.step(dt, { rest: sy, vx: vx / P });
+      sy = jel.sy;
+      sx = jel.sx;
 
       // doing things alongside you: the prop's pose
       pose = stepProps(props, env.doing || null, dt, t, { bob, touch: env.doing ? env.doing.touch || 0 : 0, lvl: env.doing ? env.doing.bop || 0 : 0 });
@@ -1562,6 +1577,7 @@ export default function createPet() {
       // ---- the pet ----
       g.save();
       g.translate(x, OY + bob + jumpY - lift);
+      g.transform(1, 0, jel.lean, 1, 0, 0);
       g.rotate(tilt);
       g.scale(P * sx, P * sy);
 

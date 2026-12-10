@@ -3,19 +3,21 @@
 // walking between the spots of his room and doing things there.
 
 import createPet from './faces/pet.js';
-import { createBrain, presence } from './brain.js';
+import { createBrain } from './brain.js';
 import { sys, stepMonitor, setSys } from './monitor.js';
 import { tickWeather, weather } from './weather.js';
 import { dayStatus } from './schedule.js';
 import { nowLine, outlookLine } from './companion.js';
 import { clamp, fmtDuration, fmtMins } from './util.js';
 import { TIER_COLOR } from './care.js';
-import { createAquariumDesk } from './worlds/aquarium.js';
+import { createAquariumDesk } from './worlds/aquarium4.js';
+import { createWalker } from './worlds/walker.js';
+import { createFx } from './worlds/fx.js';
 import { createRoomDesk } from './worlds/room.js';
 import { book, noticeBoard, speechBubble, wateringCan } from './worlds/common.js';
+const TOP = 200; // extra space above Drip in his sprite box
 
 const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
-const HOP_SECS = 0.42;
 
 /**
  * Start the desktop on a canvas. `getSettings` returns current settings; `applySettings`
@@ -30,7 +32,24 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
 
   const box = document.createElement('canvas');
   const bg = box.getContext('2d');
-  const drip = { x: null, y: null, hop: null, facing: 1, said: 0 };
+  const drip = { said: 0 };
+  // the water world's light: sun shafts, caustics and a soft wobble, drawn by the GPU on top
+  let fx = null;
+  let ui = null;
+  try {
+    const glc = document.createElement('canvas');
+    glc.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
+    canvas.after(glc);
+    fx = createFx(glc);
+    fx.canvas = glc;
+    // words (the notice board, speech) go on top of the water's light, kept crisp
+    ui = document.createElement('canvas');
+    ui.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
+    glc.after(ui);
+  } catch {
+    fx = null; // no WebGL2: the plain picture is fine
+  }
+  const walker = createWalker();
   const speech = { text: '', alpha: 0, headY: 0 };
   let t = 0;
   let last = performance.now();
@@ -63,82 +82,82 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
 
     const world = worldOf(settings.pet.world);
     L = world.layout(W, H, dpr);
+
+    // ---- where is Drip in the room? He comes down the pipe, hops about, and goes back up ----
+    const act = brain.activity;
+    // keeping you company (no cooler): front and centre, doing what you do
+    let spotKey = env.doing ? 'middle' : act ? act.spot : 'middle';
+    if (!L.spots[spotKey]) spotKey = 'middle';
+    env.travel = walker.step(dt, L, world, { want: brain.where === 'desk' ? 'here' : 'gone', spot: spotKey });
+    const D = walker.D;
+    const doing = D.phase === 'here' && act && !env.doing ? act.id : null;
+    env.drip = { ...walker.info(L), doing };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     world.back(g, env, L);
-
-    // ---- where is Drip in the room? ----
-    const snapshot = { where: brain.where, trip: brain.trip };
-    const { here } = presence(snapshot, 'desk');
-    const act = brain.activity;
-    const hatch = L.spots.hatch;
-    // Once he's down the hatch, he'll come back up at the pipe.
-    if (drip.x == null || (!here && (!brain.trip || Date.now() - brain.trip.at > 1700))) {
-      drip.x = hatch.x;
-      drip.y = hatch.y;
-      drip.hop = null;
-    }
-    // keeping you company (no cooler): front and centre, doing what you do
-    const spot = here && env.doing ? L.spots.middle : here && act ? L.spots[act.spot] || L.spots.middle : null;
-    const arrived = spot && Math.abs(drip.x - spot.x) < 2 && Math.abs(drip.y - spot.y) < 2;
-    if (here && spot && !arrived && !drip.hop) {
-      const dx = spot.x - drip.x;
-      const step = Math.min(Math.abs(dx), 110 * L.u);
-      const tx = drip.x + Math.sign(dx) * step;
-      const ty = Math.abs(dx) <= 110 * L.u ? spot.y : drip.y + (spot.y - drip.y) * (step / Math.abs(dx));
-      drip.hop = { fx: drip.x, fy: drip.y, tx, ty, p: 0 };
-      if (dx) drip.facing = Math.sign(dx);
-    }
-    let jump = 0;
-    if (drip.hop) {
-      const h = drip.hop;
-      h.p = Math.min(1, h.p + dt / HOP_SECS);
-      drip.x = h.fx + (h.tx - h.fx) * h.p;
-      drip.y = h.fy + (h.ty - h.fy) * h.p;
-      jump = Math.sin(h.p * Math.PI) * 46 * L.u;
-      if (h.p >= 1) drip.hop = null;
-    }
-    const doing = here && arrived && act && !env.doing ? act.id : null;
+    for (const ev of L.events || []) pet.act(ev);
 
     // ---- draw Drip (the same Drip as the cooler's, without his tank) ----
     const S = L.scale;
+    // room above his head for a hat when he stretches tall
     const px = Math.ceil(640 * S * dpr);
-    if (box.width !== px) box.width = box.height = px;
+    const py = Math.ceil((640 + TOP) * S * dpr);
+    if (box.width !== px || box.height !== py) {
+      box.width = px;
+      box.height = py;
+    }
     bg.setTransform(1, 0, 0, 1, 0, 0);
-    bg.clearRect(0, 0, px, px);
-    bg.setTransform(S * dpr, 0, 0, S * dpr, 0, 0);
+    bg.clearRect(0, 0, px, py);
+    bg.setTransform(S * dpr, 0, 0, S * dpr, 0, TOP * S * dpr);
+    // he glances at whatever's swimming by
+    let lookAt = null;
+    if (L.lookAt) {
+      const k = 260 * L.u;
+      lookAt = [clamp((L.lookAt.x - D.x) / k, -1, 1) * 11, clamp((L.lookAt.y - env.drip.headY) / k, -1, 1) * 7];
+    }
     const petEnv = {
       ...env,
       bare: true,
       hud: false,
       stay: true,
+      noShadow: true,
+      lookAt,
       indoors: !!world.indoors,
       forceMood: doing === 'nap' ? 'sleep' : null,
-      away: here ? null : { gone: true, silent: true },
       speechOut: speech,
       companion: env.companion,
     };
     if (brain.say && brain.say.where !== 'cooler' && brain.say.id !== drip.said) {
       drip.said = brain.say.id;
-      if (here) pet.say(brain.say.text, 5);
+      if (walker.here) pet.say(brain.say.text, 5);
     }
     pet.render(bg, petEnv);
-    const bx = drip.x - 320 * S;
-    const by = drip.y - jump - 574 * S;
+    walker.draw(g, box, L, dt, { top: TOP, noShadow: doing === 'read' || doing === 'nap' });
     // props in front of / beside him
-    g.drawImage(box, bx, by, 640 * S, 640 * S);
     if (doing === 'garden') {
       g.save();
-      g.translate(drip.x - drip.facing * 70 * L.u, drip.y - 80 * L.u);
-      g.scale(-drip.facing, 1);
+      g.translate(D.x - D.facing * 70 * L.u, D.y - 80 * L.u);
+      g.scale(-D.facing, 1);
       wateringCan(g, 0, 0, 1.1 * L.u, 0.45 + Math.sin(t * 2) * 0.12, t);
       g.restore();
     }
-    if (doing === 'read') book(g, drip.x, drip.y - 70 * L.u, 0.9 * L.u, t);
-    lastHit = here ? { x: drip.x, y: drip.y - 110 * L.u, r: 120 * L.u } : null;
+    if (doing === 'read' && !world.drawsBook) book(g, D.x, D.y - 70 * L.u, 0.9 * L.u, t);
+    lastHit = walker.here ? { x: D.x, y: D.y - 110 * L.u, r: 120 * L.u } : null;
 
     world.front(g, env, L);
 
-    // ---- notice board ----
+    // ---- words on top: the notice board and speech ----
+    let tg = g;
+    if (fx && ui && settings.pet.world !== 'room') {
+      if (ui.width !== canvas.width || ui.height !== canvas.height) {
+        ui.width = canvas.width;
+        ui.height = canvas.height;
+      }
+      tg = ui.getContext('2d');
+      tg.setTransform(1, 0, 0, 1, 0, 0);
+      tg.clearRect(0, 0, ui.width, ui.height);
+      tg.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ui.style.display = '';
+    } else if (ui) ui.style.display = 'none';
     const ds = env.dayStatus;
     const u = settings.units;
     const info = {
@@ -148,12 +167,23 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       today: ds.state === 'during' ? `${ds.current.label}: ${fmtDuration(ds.left)} left` : ds.state === 'after' ? 'Done for today' : ds.state === 'before' ? `Starts at ${fmtMins(ds.dayStart, settings.clock24)}` : 'Day off',
       next: env.companion.next ? `${fmtMins(minsOf(env.companion.next.at), settings.clock24)}  ${env.companion.next.line.split(/[.!]/)[0]}` : '',
     };
-    noticeBoard(g, L.board.x, L.board.y, L.board.w, env, info, world.boardStyle);
+    noticeBoard(tg, L.board.x, L.board.y, L.board.w, env, info, world.boardStyle);
 
     // ---- speech, at a readable size ----
-    const headY = by + speech.headY * S;
-    speechBubble(g, speech.text, drip.x, headY, speech.alpha, L.u * 1.1, W);
-    if (here && care.water && !speech.alpha) speechBubble(g, 'Water time! Click me when you’ve had a sip', drip.x, headY, 1, L.u * 1.1, W);
+    const headY = D.y + (speech.headY - 574) * S;
+    speechBubble(tg, speech.text, D.x, headY, speech.alpha, L.u * 1.1, W);
+    if (walker.here && care.water && !speech.alpha) speechBubble(tg, 'Water time! Click me when you’ve had a sip', D.x, headY, 1, L.u * 1.1, W);
+    if (fx) {
+      const water = settings.pet.world !== 'room' && L.o;
+      fx.canvas.style.display = water ? '' : 'none';
+      if (water) {
+        if (fx.canvas.width !== canvas.width || fx.canvas.height !== canvas.height) {
+          fx.canvas.width = canvas.width;
+          fx.canvas.height = canvas.height;
+        }
+        fx.draw(canvas, { t, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.o.kind === 'storm' ? 1 : 0, ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
+      }
+    }
   }
 
   function minsOf(ms) {
