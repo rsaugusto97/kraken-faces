@@ -221,6 +221,7 @@ export function createReefSets() {
   let snowGround = 0; // snow lying on the sand and rocks, 0..1
   let groundTex = null;
   let lantern = null; // the lantern fish in the fog
+  let gradeBuf = null; // a copy of the frame for the final grade
   let moonAt = 0.47; // where the moon's shimmer sits (fraction of the width)
   let tink = 0;
   let lastDt = 1 / 30;
@@ -714,7 +715,7 @@ export function createReefSets() {
       // ---- caustics: a bright net of light rippling over the sand ----
       const sunA = k.sun * (1 - o.dark);
       const moonA = K.nightclear * smoothstep(0.3, 0.9, o.dark) * 0.6;
-      const ca = Math.max(sunA * (1 + K.uv * 0.3), moonA) * (1 - snowGround * 0.4);
+      const ca = Math.max(sunA * 0.72 * (1 + K.uv * 0.3), moonA) * (1 - snowGround * 0.4);
       if (ca > 0.02 && tiles) {
         g.save();
         g.beginPath();
@@ -752,7 +753,7 @@ export function createReefSets() {
           const py = drip.y + 10 * u;
           const pr = 300 * u;
           const pg = g.createRadialGradient(px, py, 0, px, py, pr);
-          pg.addColorStop(0, `rgba(${col.join(',')},${0.22 * sunA})`);
+          pg.addColorStop(0, `rgba(${col.join(',')},${0.14 * sunA})`);
           pg.addColorStop(1, `rgba(${col.join(',')},0)`);
           g.translate(px, py);
           g.scale(1, 0.3);
@@ -1297,6 +1298,53 @@ export function createReefSets() {
         g.fillRect(x - 200 * u, py - 200 * u, 400 * u, 400 * u);
         g.restore();
       }
+      g.restore();
+      this.finish(g, L, o);
+    },
+
+    /**
+     * The last word on the picture: clear water. Lifts contrast and colour so the scene reads
+     * deep blue with bright highlights instead of milky. Fog and smoke are meant to be hazy,
+     * so they get less of it.
+     */
+    finish(g, L, o) {
+      const k = 1 - 0.75 * Math.max(K.fog, K.smoke);
+      if (k < 0.05) return;
+      const cv = g.canvas;
+      if (!gradeBuf || gradeBuf.width !== cv.width || gradeBuf.height !== cv.height) {
+        gradeBuf = document.createElement('canvas');
+        gradeBuf.width = cv.width;
+        gradeBuf.height = cv.height;
+      }
+      const bg = gradeBuf.getContext('2d');
+      bg.globalCompositeOperation = 'copy';
+      bg.drawImage(cv, 0, 0);
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      const c = 1 + 0.16 * k * (1 - o.dark * 0.4);
+      const sat = 1 + 0.2 * k;
+      g.filter = `contrast(${c.toFixed(3)}) saturate(${sat.toFixed(3)}) brightness(${(1 + 0.02 * k).toFixed(3)})`;
+      g.globalCompositeOperation = 'copy';
+      g.drawImage(gradeBuf, 0, 0);
+      g.filter = 'none';
+      g.restore();
+      // a lens vignette: the corners and the near sand fall into deeper blue, which keeps
+      // the bright floor from glaring and pulls the eye to Drip
+      const { W, H } = L;
+      g.save();
+      g.globalCompositeOperation = 'multiply';
+      const vg = g.createRadialGradient(W * 0.5, H * 0.45, H * 0.35, W * 0.5, H * 0.5, Math.hypot(W, H) * 0.56);
+      vg.addColorStop(0, 'rgb(255,255,255)');
+      const e = 0.3 * k;
+      vg.addColorStop(1, `rgb(${Math.round(255 - 200 * e)},${Math.round(255 - 150 * e)},${Math.round(255 - 90 * e)})`);
+      g.fillStyle = vg;
+      g.fillRect(0, 0, W, H);
+      // the near sand: a touch darker and warmer toward the bottom edge
+      const sg = g.createLinearGradient(0, H * 0.8, 0, H);
+      sg.addColorStop(0, 'rgb(255,255,255)');
+      sg.addColorStop(1, `rgb(${Math.round(255 - 60 * k)},${Math.round(255 - 75 * k)},${Math.round(255 - 70 * k)})`);
+      g.fillStyle = sg;
+      g.fillRect(0, H * 0.8, W, H * 0.2);
       g.restore();
     },
   };

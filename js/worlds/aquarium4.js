@@ -1106,7 +1106,7 @@ export function createAquariumDesk(opts = {}) {
       g.filter = 'none';
       g.restore();
       // a light haze in front of the kelp so the rocks stand forward
-      g.fillStyle = `rgba(110,195,232,${0.12 * day})`;
+      g.fillStyle = `rgba(110,195,232,${0.05 * day})`;
       g.fillRect(0, 0, W, H);
       // the near kelp: golden-green, sharper, and it leans away when Drip comes close
       {
@@ -1167,7 +1167,7 @@ export function createAquariumDesk(opts = {}) {
       // fog between the middle and Drip's mound
       const fg = g.createLinearGradient(0, H * 0.5, 0, H * 0.85);
       fg.addColorStop(0, 'rgba(120,200,235,0)');
-      fg.addColorStop(1, `rgba(120,200,235,${0.35 * day})`);
+      fg.addColorStop(1, `rgba(120,200,235,${0.2 * day})`);
       g.fillStyle = fg;
       g.fillRect(0, H * 0.5, W, H * 0.35);
       g.drawImage(cache.ground, 0, 0, W, H);
