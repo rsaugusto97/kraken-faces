@@ -7,6 +7,7 @@
 import { loadSettings } from '../settings.js';
 import { createAquariumDesk as createV2 } from '../worlds/aquarium2.js';
 import { createAquariumDesk as createV3 } from '../worlds/aquarium3.js';
+import { createAquariumDesk as createV4 } from '../worlds/aquarium4.js';
 import createPet from '../faces/pet.js';
 import { createCare } from '../care.js';
 import { useFakeWeather } from '../weather.js';
@@ -42,8 +43,8 @@ if (q.get('fx')) {
   document.body.appendChild(glc);
   fx = createFx(glc);
 }
-const V3 = q.get('v') === '3';
-const world = (V3 ? createV3 : createV2)({ theme, turtleAt: q.get('turtle') != null ? Number(q.get('turtle')) : 999, turtleDir: Number(q.get('tdir') || 1), turtleY: null });
+const V3 = q.get('v') === '3' || q.get('v') === '4';
+const world = (q.get('v') === '4' ? createV4 : V3 ? createV3 : createV2)({ theme, turtleAt: q.get('turtle') != null ? Number(q.get('turtle')) : 999, turtleDir: Number(q.get('tdir') || 1), turtleY: null });
 const pet = createPet();
 const care = createCare();
 const box = document.createElement('canvas');
