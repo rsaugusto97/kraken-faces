@@ -17,6 +17,7 @@ import { createRoomDesk } from './worlds/room.js';
 import { book, noticeBoard, speechBubble, wateringCan } from './worlds/common.js';
 import { weatherPanel } from './worlds/weatherpanel.js';
 import { createShelter } from './worlds/shelter.js';
+import { createAdventures } from './adventures.js';
 const TOP = 200; // extra space above Drip in his sprite box
 
 const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
@@ -67,6 +68,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
   const mouse = { x: -1, y: -1, in: false, down: false, sx: 0, sy: 0, downT: 0, onDrip: false, grabbed: false, movedAt: -99, stillT: 0, awayT: 99 };
   // little outings on his own: off to another bit of sand for a look around, then back
   const wander = { at: 8 + Math.random() * 10, until: 0, spot: null };
+  const adv = createAdventures();
   const look = { x: 0, y: 0, until: 0 };
   let grabSent = 0;
   let grabKey = '';
@@ -114,7 +116,10 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     if (wander.spot && t > wander.until) {
       wander.spot = null;
       wander.at = t + (env.doing ? 40 : 18) + Math.random() * 30;
-    } else if (!wander.spot && canWander && t > wander.at) {
+    } else if (!wander.spot && !adv.active && canWander && t > wander.at && !env.doing && world.play) {
+      // you're looking at the desktop: a proper outing, not a quick look
+      adv.start(null, t);
+    } else if (!wander.spot && !adv.active && canWander && t > wander.at) {
       const PLAY = ['chest', 'vent', 'castle', 'wreck', 'cave', 'arch'];
       const far = (k) => Math.abs(L.spots[k].x - walker.D.x) > 150 * L.u;
       const opts = Object.keys(L.spots).filter((k) => /^w\d$/.test(k) && far(k));
@@ -129,6 +134,16 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       } else wander.at = t + 10;
     }
     if (wander.spot && !hero && !bedtime) spotKey = wander.spot;
+    // an outing runs step by step; anything bigger (weather, bedtime, an app in front, being
+    // picked up) calls it off
+    if (adv.active) {
+      if (hero || bedtime || env.doing || walker.held || walker.flying || brain.where !== 'desk') adv.stop();
+      else {
+        adv.step({ t, L, walker, pet, world });
+        if (adv.spot && L.spots[adv.spot]) spotKey = adv.spot;
+        if (!adv.active) wander.at = t + 12 + Math.random() * 25;
+      }
+    }
     // there: play
     if (walker.busy) wander.until = Math.max(wander.until, t + 2.5);
     if (wander.spot && !wander.played && walker.D.phase === 'here' && walker.D.target === wander.spot) {
@@ -524,11 +539,12 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     else if (what === 'cooler') brain.command('home');
     else if (what === 'water') brain.command('water');
     else if (['wave', 'dance', 'flinch', 'surprise', 'yawn', 'shiver', 'look', 'wink'].includes(what)) pet.act(what);
+    else if (what.startsWith('adv:')) adv.start(what.slice(4), t);
     else if (['chest', 'vent', 'castle', 'wreck', 'cave', 'arch'].includes(what) || /^w\d$/.test(what)) Object.assign(wander, { spot: what, played: false, until: t + 25 });
     else if (L0) {
       const w = worldOf(getSettings().pet.world);
       if (w.spawn) w.spawn(what, L0);
     }
   };
-  return { brain, advance, pet, pointer, wander, test, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
+  return { brain, advance, pet, pointer, wander, adv, test, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
 }

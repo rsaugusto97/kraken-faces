@@ -18,6 +18,7 @@ import { giantKelp } from './kelp.js';
 import { createSeaLife } from './sealife.js';
 import { createPlayground } from './playground.js';
 import { createSchool } from './school.js';
+import { drawGlows, paintPanoLip, paintPanoMid, panoGround, remap } from './panorama.js';
 import { createCurrent, spring } from '../motion.js';
 import { createReefWeather } from './reefweather.js';
 
@@ -980,7 +981,8 @@ export function createAquariumDesk(opts = {}) {
 
   function setup(L) {
     const { W, H, u } = L;
-    cache = { W, H, dpr: L.dpr, far: paintFar(L), mid: paintMid(L), ground: paintGround(L), front: paintFront(L) };
+    const pm = L.pano ? paintPanoMid(L, makeLayer) : null;
+    cache = { W, H, dpr: L.dpr, far: paintFar(L), mid: pm ? pm.canvas : paintMid(L), glows: pm ? pm.glows : [], lip: pm ? paintPanoLip(L, makeLayer) : null, ground: paintGround(L), front: paintFront(L) };
     // a night copy of the rocks, cool and dim, crossfaded in after dusk
     const mn = makeLayer(W, H, L.dpr);
     mn.g.drawImage(cache.mid, 0, 0, W, H);
@@ -1033,22 +1035,29 @@ export function createAquariumDesk(opts = {}) {
     layout(W, H, dpr = 1) {
       // compact: the cooler's round screen, a close-up of the same reef around Drip
       const compact = !!opts.compact;
-      // the desktop is a wide landscape: things are drawn smaller so much more of the reef fits
-      const zoom = typeof location !== 'undefined' ? +(new URLSearchParams(location.search).get('zoom') || 1) : 1;
+      // the desktop is a wide landscape (?pano=0 for the old close-up): things are drawn
+      // smaller and laid out in zones across the whole width, see panorama.js
+      const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+      const pano = !compact && q.get('pano') !== '0';
+      const zoom = +(q.get('zoom') || (pano ? 0.62 : 1));
       const u = compact ? H / 860 : Math.min(H / 1080, W / 1700) * zoom;
       const groundAt = compact
         ? (x) => H * 0.8 - Math.sin(clamp(x / W) * Math.PI) * H * 0.04 + Math.sin(x / W * 7) * 4 * u
-        : (x) => H * 0.82 - Math.sin(clamp(x / W) * Math.PI) * H * 0.06 + Math.sin(x / W * 9) * 6 * u;
+        : pano
+          ? panoGround(W, H, u)
+          : (x) => H * 0.82 - Math.sin(clamp(x / W) * Math.PI) * H * 0.06 + Math.sin(x / W * 9) * 6 * u;
       // Wide screens get more reef, not a stretched one: the framing at each edge keeps its
       // 16:9 size and place, and the middle of the reef spreads out across the extra width
-      const Wr = Math.min(W, (H * 16) / 9);
-      const X = (f) => (f <= 0.25 ? f * Wr : f >= 0.8 ? W - (1 - f) * Wr : 0.25 * Wr + ((f - 0.25) / 0.55) * (W - 0.45 * Wr));
+      const Wr = pano ? W * 0.6 : Math.min(W, (H * 16) / 9);
+      const X = pano
+        ? (f) => remap(f) * W
+        : (f) => (f <= 0.25 ? f * Wr : f >= 0.8 ? W - (1 - f) * Wr : 0.25 * Wr + ((f - 0.25) / 0.55) * (W - 0.45 * Wr));
       const pipeX = compact ? W + 260 * u : X(0.86);
       const elbowY = groundAt(pipeX) - 190 * u;
       const mouth = { x: pipeX - 200 * u, y: elbowY };
       const spot = (fx) => ({ x: X(fx), y: groundAt(X(fx)) + 10 * u });
       const out = {
-        u, W, H, dpr, groundAt, pipeX, elbowY, mouth, compact, X, Wr,
+        u, W, H, dpr, groundAt, pipeX, elbowY, mouth, compact, X, Wr, pano,
         ground: groundAt(W * 0.5),
         floorY: H * 0.74,
         surfaceY: H * 0.02,
@@ -1100,6 +1109,7 @@ export function createAquariumDesk(opts = {}) {
     },
     /** The mouse over the water: fish get curious about it. */
     cursor: null,
+    school,
     /**
      * A click at (x, y). Returns what it touched ('clam', 'fish', 'life', 'sand', 'water')
      * after making it react.
@@ -1467,6 +1477,8 @@ export function createAquariumDesk(opts = {}) {
         g.drawImage(cache.midNight, 0, 0, W, H);
         g.restore();
       }
+      // soft glows from pretty things: crystals, coral tips, polyps, the deep
+      if (cache.glows.length) drawGlows(g, cache.glows, t, o.dark);
       if (sets.snowGround > 0.02) {
         if (!cache.midCap) {
           const day = rockSnow(cache.mid, u, L.dpr);
@@ -1483,6 +1495,7 @@ export function createAquariumDesk(opts = {}) {
       g.fillStyle = fg;
       g.fillRect(0, H * 0.5, W, H * 0.35);
       g.drawImage(cache.ground, 0, 0, W, H);
+      if (cache.lip) g.drawImage(cache.lip, 0, 0, W, H);
       // morning mist lying over the sand, drifting slowly
       if (L.light.dawnK > 0.02) {
         for (let k = 0; k < 5; k++) {

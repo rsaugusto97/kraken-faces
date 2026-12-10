@@ -16,6 +16,14 @@ export function createSchool(n = 56) {
 
   const school = {
     fish,
+    /** Bring them over to (x, y) for a while (Drip calling them). */
+    call(x, y, secs = 20) {
+      if (!lead) return;
+      lead.tx = x;
+      lead.ty = y;
+      lead.t = secs;
+      lead.called = secs;
+    },
     /** Scare them from (x, y): a poke, a splash, Drip barging through. */
     scare(x, y, k = 1) {
       fright = { x, y, k };
@@ -39,8 +47,10 @@ export function createSchool(n = 56) {
         lead.ty = H * (0.18 + R() * 0.32 + dark * 0.15 + hide * 0.2);
         lead.t = 8 + R() * 14;
       }
-      lead.x += (lead.tx - lead.x) * Math.min(1, dt * 0.18);
-      lead.y += (lead.ty - lead.y) * Math.min(1, dt * 0.18);
+      const pull = lead.called > 0 ? 0.6 : 0.18;
+      lead.called = Math.max(0, (lead.called || 0) - dt);
+      lead.x += (lead.tx - lead.x) * Math.min(1, dt * pull);
+      lead.y += (lead.ty - lead.y) * Math.min(1, dt * pull);
       // now and then they ball up and swirl around their centre
       swirlAt -= dt;
       if (swirlAt <= 0) {
@@ -109,7 +119,7 @@ export function createSchool(n = 56) {
             f.flash = Math.max(f.flash, p);
           }
         };
-        if (drip && drip.visible) flee(drip.x, drip.y - 150 * u, 230 * u, drip.moving ? 1.2 : 0.4);
+        if (drip && drip.visible) flee(drip.x, drip.y - 150 * u, (lead.called > 0 ? 120 : 230) * u, drip.moving ? 1.2 : lead.called > 0 ? 0.15 : 0.4);
         if (cursor && cursor.speed > 400 * u) flee(cursor.x, cursor.y, 170 * u, 1);
         if (fright) flee(fright.x, fright.y, 320 * u * fright.k, 1.6);
         // stay in the water: off the sand, under the surface, on screen

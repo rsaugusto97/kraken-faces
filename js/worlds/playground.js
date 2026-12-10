@@ -744,12 +744,13 @@ export function createPlayground() {
     const at = (f) => ({ x: L.X(f), y: groundAt(L.X(f)) + 10 * u });
     const wreckX = L.X(0.635);
     return {
-      wreck: { x: wreckX, y: L.floorY + 30 * u, s: 1.1 * u },
+      wreck: L.pano ? { x: W * 0.695, y: groundAt(W * 0.695) + 12 * u, s: 1.7 * u } : { x: wreckX, y: L.floorY + 30 * u, s: 1.1 * u },
       chest: at(0.418),
       vent: at(0.565),
       castle: at(0.672),
-      arch: { x: L.X(0.47), y: L.floorY + 24 * u, s: 0.85 * u },
-      cave: { x: L.X(0.135), y: L.floorY + 4 * u, s: 0.9 * u },
+      arch: L.pano ? { x: W * 0.335, y: groundAt(W * 0.335) - 10 * u, s: 1.1 * u } : { x: L.X(0.47), y: L.floorY + 24 * u, s: 0.85 * u },
+      // on the panorama the cave is part of the painted hill: only his eyes are drawn here
+      cave: L.pano ? { x: W * 0.175, y: groundAt(W * 0.175) + 14 * u, s: 1.25 * u, painted: true } : { x: L.X(0.135), y: L.floorY + 4 * u, s: 0.9 * u },
     };
   };
 
@@ -981,13 +982,15 @@ export function createPlayground() {
     b.globalCompositeOperation = 'source-atop';
     const day = 1 - o.dark;
     const haze = b.createLinearGradient(0, 0, 0, bh);
-    haze.addColorStop(0, `rgba(${Math.round(70 + 40 * day)},${Math.round(130 + 60 * day)},${Math.round(170 + 40 * day)},${0.34 + o.dark * 0.25})`);
-    haze.addColorStop(1, `rgba(${Math.round(60 + 30 * day)},${Math.round(120 + 50 * day)},${Math.round(150 + 40 * day)},${0.5 + o.dark * 0.2})`);
+    // on the panorama the wreck sits in the middle ground, much clearer
+    const hk = L.pano ? 0.35 : 1;
+    haze.addColorStop(0, `rgba(${Math.round(70 + 40 * day)},${Math.round(130 + 60 * day)},${Math.round(170 + 40 * day)},${(0.34 + o.dark * 0.25) * hk + o.dark * 0.3 * (1 - hk)})`);
+    haze.addColorStop(1, `rgba(${Math.round(60 + 30 * day)},${Math.round(120 + 50 * day)},${Math.round(150 + 40 * day)},${(0.5 + o.dark * 0.2) * hk + o.dark * 0.3 * (1 - hk)})`);
     b.fillStyle = haze;
     b.fillRect(0, 0, bw, bh);
     b.globalCompositeOperation = 'source-over';
     g.save();
-    g.filter = `blur(${(1.2 * u).toFixed(1)}px)`;
+    if (!L.pano) g.filter = `blur(${(1.2 * u).toFixed(1)}px)`;
     g.drawImage(buf, x - bw / 2, y - bh * 0.72);
     g.filter = 'none';
     // a lantern glow through the porthole at night, and his face crisp in it when he peeks
@@ -1007,7 +1010,7 @@ export function createPlayground() {
       const { u } = L;
       const C = P.cave;
       pg.cavePeek = (pg.cavePeek || 0) + ((pg.caveIn ? 1 : 0) - (pg.cavePeek || 0)) * 0.08;
-      hazed(g, pg, 'caveBuf', Math.ceil(480 * C.s), Math.ceil(300 * C.s), C.x, C.y, u, pg._o || { dark: 0 }, (b) => caveRock(b, C.s, t, 0, (pg._o ? pg._o.dark : 0), true), t);
+      if (!C.painted) hazed(g, pg, 'caveBuf', Math.ceil(480 * C.s), Math.ceil(300 * C.s), C.x, C.y, u, pg._o || { dark: 0 }, (b) => caveRock(b, C.s, t, 0, (pg._o ? pg._o.dark : 0), true), t);
       // his eyes in the cave mouth, crisp (they're bright)
       if (pg.cavePeek > 0.02) {
         g.save();
