@@ -9,6 +9,7 @@
 import { TAU, clamp, hex, mix, rgb, rng, smoothstep } from '../util.js';
 import { createView, outside } from './common.js';
 import { drawFish, glow, surface } from './aquarium2.js';
+import { ROCKS } from './rocks.js';
 
 const C = {
   top: hex('#5cc8f0'), mid: hex('#1f86c6'), deep: hex('#0b3d78'),
@@ -200,18 +201,28 @@ function paintMid(L) {
   const { W, H, u, dpr } = L;
   const { c, g } = makeLayer(W, H, dpr);
   const rockA = ['#c6e6ee', '#8fbccc', '#5e90ac', '#376688'];
-  g.filter = `blur(${(3.5 * u).toFixed(1)}px)`;
+  const styled = typeof location !== 'undefined' && new URLSearchParams(location.search).get('rocks');
+  g.filter = `blur(${((styled ? 1.4 : 3.5) * u).toFixed(1)}px)`;
   // big outcrop on the left, a smaller one on the right behind the pipe
-  outcrop(g, W * 0.06, H * 0.84, W * 0.3, H * 0.5, u, 11, rockA, CORALS);
-  outcrop(g, W * 0.24, H * 0.84, W * 0.14, H * 0.2, u, 12, rockA, [CORALS[3], CORALS[0], CORALS[4]]);
-  outcrop(g, W * 0.95, H * 0.84, W * 0.2, H * 0.38, u, 13, rockA, [CORALS[2], CORALS[1], CORALS[0]]);
-  outcrop(g, W * 0.76, H * 0.84, W * 0.1, H * 0.13, u, 14, rockA, [CORALS[4], CORALS[2]]);
+  const style = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('rocks') : null;
+  const paint = ROCKS[style];
+  if (paint) {
+    paint(g, W * 0.07, H * 0.84, W * 0.3, H * 0.5, u, 11);
+    paint(g, W * 0.25, H * 0.84, W * 0.13, H * 0.2, u, 12);
+    paint(g, W * 0.95, H * 0.84, W * 0.2, H * 0.38, u, 13);
+    paint(g, W * 0.77, H * 0.84, W * 0.09, H * 0.13, u, 14);
+  } else {
+    outcrop(g, W * 0.06, H * 0.84, W * 0.3, H * 0.5, u, 11, rockA, CORALS);
+    outcrop(g, W * 0.24, H * 0.84, W * 0.14, H * 0.2, u, 12, rockA, [CORALS[3], CORALS[0], CORALS[4]]);
+    outcrop(g, W * 0.95, H * 0.84, W * 0.2, H * 0.38, u, 13, rockA, [CORALS[2], CORALS[1], CORALS[0]]);
+    outcrop(g, W * 0.76, H * 0.84, W * 0.1, H * 0.13, u, 14, rockA, [CORALS[4], CORALS[2]]);
+  }
   g.filter = 'none';
   // water sits between us and the rocks: a cool haze, deeper toward the floor
   g.globalCompositeOperation = 'source-atop';
   const hz = g.createLinearGradient(0, H * 0.3, 0, H * 0.85);
-  hz.addColorStop(0, 'rgba(120,205,235,0.18)');
-  hz.addColorStop(1, 'rgba(40,120,170,0.32)');
+  hz.addColorStop(0, `rgba(120,205,235,${styled ? 0.1 : 0.18})`);
+  hz.addColorStop(1, `rgba(40,120,170,${styled ? 0.2 : 0.32})`);
   g.fillStyle = hz;
   g.fillRect(0, 0, W, H);
   g.globalCompositeOperation = 'source-over';
