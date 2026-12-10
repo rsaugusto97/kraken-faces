@@ -185,6 +185,11 @@ function billow(seed, w = 640, h = 300) {
 }
 let billows = null;
 
+// palettes for a light's shimmer through the surface
+const MOON_P = { win: '150,185,250', win2: '100,140,230', win3: '90,120,200', ring: '195,220,255', core: '240,246,255', halo: '225,236,255', line: '170,200,255', line2: '190,215,255' };
+const SUN_P = { win: '200,240,255', win2: '150,215,245', win3: '120,200,240', ring: '225,248,255', core: '255,253,240', halo: '255,250,230', line: '200,240,255', line2: '230,250,255' };
+const SUN_HOT_P = { ...SUN_P, core: '255,244,205', halo: '255,236,190', win: '255,235,190' };
+
 const tintCache = new Map();
 function tinted(tile, col) {
   const key = tile.id + col.join(',');
@@ -546,33 +551,6 @@ export function createReefSets() {
         }
         g.globalCompositeOperation = 'source-over';
       }
-      // ---- the sun: a white-hot hotspot breaking through the ripples ----
-      if (k.sun > 0.02 && o.dark < 0.9) {
-        const a = k.sun * (1 - o.dark) * (1 - K.uv * 0.3);
-        const gold = K.hot;
-        const col = gold > 0.3 ? '255,236,170' : '255,252,235';
-        g.globalCompositeOperation = 'lighter';
-        const r0 = (190 - K.uv * 30) * u;
-        const hg = g.createRadialGradient(sunX, L.surfaceY, 0, sunX, L.surfaceY, r0);
-        hg.addColorStop(0, `rgba(${col},${0.7 * a})`);
-        hg.addColorStop(0.18, `rgba(${col},${0.38 * a})`);
-        hg.addColorStop(0.5, `rgba(${col},${0.16 * a})`);
-        hg.addColorStop(1, `rgba(${col},0)`);
-        g.fillStyle = hg;
-        g.fillRect(sunX - r0, 0, r0 * 2, r0 + L.surfaceY);
-        // the hotspot breaks up in the ripples: bright shards dancing around it
-        for (let i = 0; i < 34; i++) {
-          const ang = i * 2.39996;
-          const rr = Math.sqrt(i / 34) * 170 * u;
-          const x = sunX + Math.cos(ang + t * 0.15) * rr * 1.6;
-          const y = L.surfaceY + 8 * u + Math.abs(Math.sin(ang)) * rr * 0.22;
-          const tw = 0.5 + 0.5 * Math.sin(t * 3 + i * 1.3);
-          g.fillStyle = `rgba(255,255,255,${0.55 * a * tw * (1 - rr / (180 * u))})`;
-          g.beginPath();
-          g.ellipse(x, y, (6 + tw * 8) * u, (1.5 + tw) * u, 0, 0, TAU);
-          g.fill();
-        }
-      }
       // ---- a cloud's shadow drifting over the surface ----
       if (K.cloudy > 0.02 || K.smoke > 0.02) {
         const a = Math.max(K.cloudy, K.smoke * 0.6);
@@ -630,49 +608,24 @@ export function createReefSets() {
           g.fill();
         }
       };
-      if (sunA > 0.02) {
-        const sx = (L.light ? L.light.sunX : 0.4) * W;
-        const col = K.hot > 0.3 ? '255,226,150' : K.smoke > 0.3 ? '255,170,90' : '235,250,255';
-        draw(sx, sunA * (0.85 - K.uv * 0.2) * (1 - K.hot * 0.3), col, 13, 1.5, H * 0.78);
-        // UV: hard rainbow-edged flare across the water
-        if (K.uv > 0.05) {
-          const cx = W * 0.5;
-          const cy = H * 0.45;
-          for (let i = 1; i <= 5; i++) {
-            const p = i / 5;
-            const fx = sx + (cx - sx) * p * 1.6;
-            const fy = L.surfaceY + (cy - L.surfaceY) * p * 1.6;
-            const fr = (14 + i * 9) * u;
-            const hue = ['255,120,220', '150,160,255', '120,230,255', '170,255,170', '255,230,130'][i - 1];
-            const fg = g.createRadialGradient(fx, fy, fr * 0.4, fx, fy, fr);
-            fg.addColorStop(0, `rgba(${hue},0)`);
-            fg.addColorStop(0.8, `rgba(${hue},${0.08 * K.uv})`);
-            fg.addColorStop(1, `rgba(${hue},0)`);
-            g.fillStyle = fg;
-            g.beginPath();
-            g.arc(fx, fy, fr, 0, TAU);
-            g.fill();
-          }
-        }
-      }
-      if (moonA > 0.02) {
-        // moonbeams: soft wide shafts fanning down from the whole shimmer, not one point
-        const mx = W * moonAt;
+      // soft wide shafts fanning down from the whole shimmer (not one point), each flickering
+      // with the waves; they slant with the sun and fade long before the floor
+      const beams = (cx, A, c0, c1, n, spread, lenK, slant) => {
         const top = L.surfaceY + 40 * u;
         g.filter = `blur(${Math.round(10 * u)}px)`;
-        for (let i = 0; i < 15; i++) {
-          const f = (i + 0.5) / 15 - 0.5;
-          const ox = mx + f * 220 * u;
-          const ang = f * 1.0 + Math.sin(t * 0.11 + i * 1.7) * 0.03;
-          const len = H * (0.5 + ((i * 37) % 5) * 0.06);
+        for (let i = 0; i < n; i++) {
+          const f = (i + 0.5) / n - 0.5;
+          const ox = cx + f * 240 * u;
+          const ang = slant + f * spread + Math.sin(t * 0.11 + i * 1.7) * 0.03;
+          const len = H * (lenK + ((i * 37) % 5) * 0.06);
           const wd = (18 + ((i * 53) % 7) * 8) * u;
           const flick = 0.55 + 0.45 * Math.sin(t * 0.5 + i * 2.3) * Math.sin(t * 0.21 + i);
           const ex = ox + Math.sin(ang) * len;
           const ey = top + Math.cos(ang) * len;
           const rg = g.createLinearGradient(ox, top, ex, ey);
-          rg.addColorStop(0, `rgba(170,200,255,${0.2 * moonA * flick})`);
-          rg.addColorStop(0.5, `rgba(140,175,255,${0.08 * moonA * flick})`);
-          rg.addColorStop(1, 'rgba(140,175,255,0)');
+          rg.addColorStop(0, `rgba(${c0},${0.2 * A * flick})`);
+          rg.addColorStop(0.5, `rgba(${c1},${0.08 * A * flick})`);
+          rg.addColorStop(1, `rgba(${c1},0)`);
           g.fillStyle = rg;
           const px = Math.cos(ang);
           const py = -Math.sin(ang);
@@ -685,7 +638,15 @@ export function createReefSets() {
           g.fill();
         }
         g.filter = 'none';
+      };
+      if (sunA > 0.02) {
+        const sx = (L.light ? L.light.sunX : 0.4) * W;
+        const warm = K.hot > 0.3 ? ['255,235,170', '255,220,140'] : K.smoke > 0.3 ? ['255,190,120', '255,160,90'] : ['235,250,255', '190,235,255'];
+        // the sun's beams lean away from it: early or late they slant across the water
+        const slant = clamp((sx / W - 0.5) * -0.5, -0.3, 0.3);
+        beams(sx, sunA * 0.55 * (1 - K.smoke * 0.7), warm[0], warm[1], 13, 0.8, 0.5, slant);
       }
+      if (moonA > 0.02) beams(W * moonAt, moonA, '170,200,255', '140,175,255', 15, 1.0, 0.5, 0);
       g.restore();
     },
 
@@ -1201,25 +1162,16 @@ export function createReefSets() {
     },
 
     /** The moon's shimmer and its rings, laid over the graded scene so they stay silver. */
-    moonShimmer(g, L, t, o) {
-      const { W, u } = L;
+    /** A light's broken shimmer seen through the surface, its rings and window glow. */
+    shimmer(g, L, t, mx, my, a, P, size = 1) {
+      const { u } = L;
       g.save();
-      // ---- the moon in its window: a broken silver shimmer just under the surface, ----
-      // ---- ripple rings spreading wide around it across the surface band ----
-      if (K.nightclear > 0.02 && o.dark > 0.3) {
-        const lm = L.light || {};
-        // phase and height matter, but a clear night always shows the moon's shimmer
-        const lit = 0.75 + 0.25 * (lm.moonLit ?? 0.7);
-        const a = K.nightclear * smoothstep(0.3, 0.9, o.dark) * lit * (0.8 + 0.2 * (lm.moonUp ?? 1));
-        const mx = W * clamp(lm.moonUp > 0.2 ? lm.moonX ?? 0.47 : 0.47, 0.3, 0.62);
-        const my = L.surfaceY + 52 * u;
-        moonAt = mx / W;
-        g.globalCompositeOperation = 'lighter';
+      g.globalCompositeOperation = 'lighter';
         // Snell's window: a soft wide glow of sky
         const wg = g.createRadialGradient(mx, my, 0, mx, my, 560 * u);
-        wg.addColorStop(0, `rgba(150,185,250,${0.4 * a})`);
-        wg.addColorStop(0.35, `rgba(100,140,230,${0.16 * a})`);
-        wg.addColorStop(1, 'rgba(90,120,200,0)');
+        wg.addColorStop(0, `rgba(${P.win},${0.4 * a})`);
+        wg.addColorStop(0.35, `rgba(${P.win2},${0.16 * a})`);
+        wg.addColorStop(1, `rgba(${P.win3},0)`);
         g.fillStyle = wg;
         g.save();
         g.translate(mx, my);
@@ -1241,21 +1193,21 @@ export function createReefSets() {
             const a0 = (s2 / 6) * TAU + Math.sin(i * 3.1 + s2) * 0.3 + t * 0.05;
             const len = 0.6 + 0.35 * Math.sin(i * 1.7 + s2 * 2.3);
             const near = 0.55 + 0.45 * Math.sin(a0 + len * 0.5);
-            g.strokeStyle = `rgba(195,220,255,${1.0 * a * fade * near})`;
+            g.strokeStyle = `rgba(${P.ring},${1.0 * a * fade * near})`;
             g.beginPath();
             g.ellipse(mx, my + 4 * u, rx, ry, 0, a0, a0 + len);
             g.stroke();
           }
         }
         // the moon itself, broken by the ripples into bright wobbling squiggles
-        const mr = 60 * u;
+        const mr = 60 * u * size;
         g.lineWidth = 3.6 * u;
         for (let i = -7; i <= 7; i++) {
           const yy = my - 8 * u + i * mr * 0.12;
           const half = Math.sqrt(Math.max(0, 1 - (i / 7.5) ** 2)) * mr * 1.3;
           const off = Math.sin(t * 1.6 + i * 0.9) * 9 * u + Math.sin(t * 0.7 + i * 2.1) * 5 * u;
           const bright = 0.6 + 0.4 * Math.sin(t * 3.1 + i * 1.3);
-          g.strokeStyle = `rgba(240,246,255,${0.85 * a * bright})`;
+          g.strokeStyle = `rgba(${P.core},${0.85 * a * bright})`;
           g.beginPath();
           // each slice is a little squiggle, not a straight bar
           for (let q = 0; q <= 10; q++) {
@@ -1266,8 +1218,8 @@ export function createReefSets() {
           g.stroke();
         }
         const halo = g.createRadialGradient(mx, my, mr * 0.3, mx, my, mr * 3.2);
-        halo.addColorStop(0, `rgba(225,236,255,${0.55 * a})`);
-        halo.addColorStop(1, 'rgba(220,232,255,0)');
+        halo.addColorStop(0, `rgba(${P.halo},${0.55 * a})`);
+        halo.addColorStop(1, `rgba(${P.halo},0)`);
         g.fillStyle = halo;
         g.save();
         g.translate(mx, my);
@@ -1277,13 +1229,34 @@ export function createReefSets() {
         g.restore();
         // a faint bright line where the surface meets the air
         const lg = g.createLinearGradient(mx - 600 * u, 0, mx + 600 * u, 0);
-        lg.addColorStop(0, 'rgba(170,200,255,0)');
-        lg.addColorStop(0.5, `rgba(190,215,255,${0.5 * a})`);
-        lg.addColorStop(1, 'rgba(170,200,255,0)');
+        lg.addColorStop(0, `rgba(${P.line},0)`);
+        lg.addColorStop(0.5, `rgba(${P.line2},${0.5 * a})`);
+        lg.addColorStop(1, `rgba(${P.line},0)`);
         g.fillStyle = lg;
         g.fillRect(mx - 600 * u, L.surfaceY, 1200 * u, 2 * u);
-      }
       g.restore();
+    },
+
+    moonShimmer(g, L, t, o) {
+      const { W, u } = L;
+      // ---- the moon in its window: a broken silver shimmer just under the surface, ----
+      // ---- ripple rings spreading wide around it across the surface band ----
+      if (K.nightclear > 0.02 && o.dark > 0.3) {
+        const lm = L.light || {};
+        // phase and height matter, but a clear night always shows the moon's shimmer
+        const lit = 0.75 + 0.25 * (lm.moonLit ?? 0.7);
+        const a = K.nightclear * smoothstep(0.3, 0.9, o.dark) * lit * (0.8 + 0.2 * (lm.moonUp ?? 1));
+        const mx = W * clamp(lm.moonUp > 0.2 ? lm.moonX ?? 0.47 : 0.47, 0.3, 0.62);
+        moonAt = mx / W;
+        this.shimmer(g, L, t, mx, L.surfaceY + 52 * u, a, MOON_P);
+      }
+      // ---- the sun, the same way: a bright broken shimmer, rings, a warm window ----
+      const k = w();
+      const sunA = k.sun * (1 - o.dark) * (1 - K.smoke * 0.8);
+      if (sunA > 0.02) {
+        const sx = (L.light ? L.light.sunX : 0.4) * W;
+        this.shimmer(g, L, t, sx, L.surfaceY + 50 * u, Math.min(1, sunA * 0.4), K.hot > 0.3 ? SUN_HOT_P : SUN_P, 1.0);
+      }
     },
 
     /** Behind Drip: smoke turns the whole reef a dusty amber, thicker with distance. */
@@ -1299,8 +1272,8 @@ export function createReefSets() {
       // and a thick, warm haze that swallows the distance (the near sand shows through more)
       g.globalCompositeOperation = 'source-over';
       const hg = g.createLinearGradient(0, 0, 0, H);
-      hg.addColorStop(0, `rgba(225,150,90,${0.6 * a})`);
-      hg.addColorStop(0.5, `rgba(205,135,85,${0.42 * a})`);
+      hg.addColorStop(0, `rgba(225,150,90,${0.45 * a})`);
+      hg.addColorStop(0.5, `rgba(205,135,85,${0.32 * a})`);
       hg.addColorStop(0.8, `rgba(190,125,80,${0.25 * a})`);
       hg.addColorStop(1, `rgba(170,110,70,${0.15 * a})`);
       g.fillStyle = hg;
@@ -1317,9 +1290,10 @@ export function createReefSets() {
       // smoke: Drip is in front of most of it (see backGrade); a thin veil and the dim red sun
       if (K.smoke > 0.02) {
         const a = K.smoke;
-        // the near things (grass, the close boulder) take a little of the amber too
+        // the near things (grass, the close boulder, the clam's front) take the amber too;
+        // the desk then gives Drip his own colour back
         g.globalCompositeOperation = 'color';
-        g.fillStyle = `rgba(205,125,65,${0.3 * a})`;
+        g.fillStyle = `rgba(205,125,65,${0.85 * a})`;
         g.fillRect(0, 0, W, H);
         g.globalCompositeOperation = 'source-over';
         const hg = g.createLinearGradient(0, 0, 0, H);

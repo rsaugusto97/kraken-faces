@@ -9,7 +9,7 @@ import { tickWeather, weather } from './weather.js';
 import { dayStatus } from './schedule.js';
 import { nowLine, outlookLine } from './companion.js';
 import { clamp, fmtDuration, fmtMins } from './util.js';
-import { TIER_COLOR } from './care.js';
+import { TIER_COLOR, isBedtime } from './care.js';
 import { createAquariumDesk } from './worlds/aquarium4.js';
 import { createWalker } from './worlds/walker.js';
 import { createFx } from './worlds/fx.js';
@@ -96,7 +96,9 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     // comes front and centre and lives through it with you
     const reefId = world.reef ? world.reef.id : null;
     const hero = HERO_WEATHER.has(reefId);
-    const act = hero ? null : brain.activity;
+    // at bedtime (and nothing more pressing outside) he goes to bed in his clam
+    const bedtime = !hero && L.spots.bed && isBedtime(env.now, settings.pet) && !env.doing;
+    const act = hero ? null : bedtime ? { id: 'nap', spot: 'bed' } : brain.activity;
     // keeping you company (no cooler): front and centre, doing what you do
     let spotKey = env.doing || hero ? 'middle' : act ? act.spot : 'middle';
     if (!L.spots[spotKey]) spotKey = 'middle';
@@ -221,6 +223,15 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     lastHit = walker.here ? { x: D.x, y: D.y - 110 * L.u, r: 120 * L.u } : null;
 
     world.front(g, env, L);
+    // smoke tints the whole reef amber; Drip, close to us, keeps his own colour
+    const smokeK = world.sets ? world.sets.K.smoke : 0;
+    if (smokeK > 0.02 && walker.here) {
+      g.save();
+      g.globalCompositeOperation = 'color';
+      g.globalAlpha = Math.min(1, smokeK * 0.9);
+      walker.draw(g, box, L, 0, { top: TOP, noShadow: true, tremble: cover.hide.k * (1 - cover.hide.peek * 0.6), crouch: cover.hide.k * (1 - cover.hide.peek), sink: cover.inside ? cover.hide.k * (1 - cover.hide.peek * 0.55) * 95 * L.u : 0, clipY: cover.inside && L.spots.bed ? L.spots.bed.y + 24 * L.u : null });
+      g.restore();
+    }
     // at night he glows softly, a drop of light in the dark water
     if (L.o && L.o.dark > 0.2 && walker.here && settings.pet.world !== 'room') {
       g.save();

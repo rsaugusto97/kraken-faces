@@ -52,7 +52,7 @@ void main(){
   float shafts = 0.5+0.5*sin(ang*38.0 + sin(ang*13.0 + t*0.35)*2.0 + t*0.2);
   shafts *= 0.5+0.5*sin(ang*17.0 - t*0.27);
   float fade = smoothstep(1.05, surf, uv.y) * under;
-  c += sunCol * pow(shafts, 3.0) * fade * 0.12 * day * (1.0-storm*0.8);
+  c += sunCol * pow(shafts, 3.0) * fade * 0.035 * day * (1.0-storm*0.8);
   c += vec3(0.55,0.72,1.0) * pow(shafts, 3.0) * fade * 0.09 * moon;
   // depth haze: the far middle of the water gets a little milky
   float haze = smoothstep(0.35, 0.75, uv.y) * (1.0 - floorMask) * 0.03 * under;
