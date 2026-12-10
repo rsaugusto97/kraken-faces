@@ -6,9 +6,9 @@ on:
   push:
     branches: [main]
     tags: ['app-v*']
-    paths: ['app/**', 'js/**', 'css/**', 'index.html', 'desk.html', 'memory.html', '.github/workflows/app.yml']
+    paths: ['app/**', 'js/**', 'css/**', 'index.html', 'desk.html', 'memory.html', 'test.html', '.github/workflows/app.yml']
   pull_request:
-    paths: ['app/**', 'js/**', 'css/**', 'index.html', 'desk.html', 'memory.html', '.github/workflows/app.yml']
+    paths: ['app/**', 'js/**', 'css/**', 'index.html', 'desk.html', 'memory.html', 'test.html', '.github/workflows/app.yml']
   workflow_dispatch:
 
 permissions:

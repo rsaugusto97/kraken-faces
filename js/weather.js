@@ -57,6 +57,14 @@ export function useFakeWeather(kind, temp = 12, opts = {}) {
   weather.fetchedAt = now;
   weather.status = 'ok';
 }
+/** Back to the real weather after a test. */
+export function useLiveWeather() {
+  if (!fake) return;
+  fake = false;
+  key = '';
+  weather.data = null;
+  weather.fetchedAt = 0;
+}
 let inflight = false;
 let retryAt = 0;
 // UV, air quality and the K index come from other services, on their own slower clock,

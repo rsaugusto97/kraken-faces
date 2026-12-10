@@ -4,7 +4,8 @@
 import { loadSettings, normalize, onSettingsChanged, storeSettings } from './settings.js';
 import { connectHub } from './hub.js';
 import { startDesk } from './desk.js';
-import { guessPlace, useFakeWeather } from './weather.js';
+import { guessPlace, useFakeWeather, useLiveWeather } from './weather.js';
+import { pinSeason } from './worlds/season.js';
 import { WX_PRESETS } from './reefstate.js';
 
 // Preview helpers: ?at=14:30 (pretend it's that time), ?sky=rain (pretend weather).
@@ -38,7 +39,8 @@ const applySettings = (s) => {
 
 const canvas = document.getElementById('desk');
 const size = () => ({ W: window.innerWidth || 1280, H: window.innerHeight || 720, dpr: Math.min(2, window.devicePixelRatio || 1) });
-fontReady.then(() => (window.__desk = startDesk(canvas, { hub: connectHub(), getSettings: () => settings, applySettings, size, timeOffset: () => offset, forcePeek: q.get('peek') === '1', still: q.get('still') === '1', clean: q.get('clean') === '1' })));
+const hub = connectHub();
+fontReady.then(() => (window.__desk = startDesk(canvas, { hub, getSettings: () => settings, applySettings, size, timeOffset: () => offset, forcePeek: q.get('peek') === '1', still: q.get('still') === '1', clean: q.get('clean') === '1' })));
 
 // No city yet: find it from the time zone, and share it with the cooler and settings.
 if (!wx && !q.get('sky') && settings.weather.lat == null) {
@@ -52,3 +54,29 @@ if (!wx && !q.get('sky') && settings.weather.lat == null) {
     })
     .catch(() => {});
 }
+
+// The test panel (tray: "Test Drip..."): pretend weather, time and season, and make Drip
+// do things on demand. Nothing it sets is saved; Reset goes back to live.
+const setAt = (hhmm) => {
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return;
+  const d = new Date();
+  d.setHours(+m[1], +m[2], 0, 0);
+  offset = d.getTime() - Date.now();
+};
+hub.on('test', (m) => {
+  if (m.reset) {
+    useLiveWeather();
+    offset = 0;
+    pinSeason(null);
+    return;
+  }
+  if (m.wx && WX_PRESETS[m.wx]) {
+    const p = WX_PRESETS[m.wx];
+    useFakeWeather(p.kind, m.temp ?? p.temp, { wind: m.wind ?? p.wind, uv: p.uv, aqhi: p.aqhi, kp: p.kp, isDay: p.at === '06:30' ? 0 : 1 });
+    if (!m.at) setAt(p.at);
+  }
+  if (m.at) setAt(m.at);
+  if (m.season !== undefined) pinSeason(m.season);
+  if (m.drip && window.__desk && window.__desk.test) window.__desk.test(m.drip);
+});

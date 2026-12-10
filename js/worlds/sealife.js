@@ -377,7 +377,7 @@ export function createSeaLife({ demo = false } = {}) {
     life.pending = [];
     life.lookAt = null;
     const gy = L.groundAt;
-    const home = W * 0.225;
+    const home = L.X(0.225);
     const dx = drip && drip.visible ? drip.x : -1e5;
     const near = (x, r) => Math.abs(x - dx) < r * u;
     const dripMoving = drip && drip.moving;
@@ -400,7 +400,7 @@ export function createSeaLife({ demo = false } = {}) {
       if (near(home, 200) && dripMoving) cr.state = 'hidden', cr.timer = between(8, 20) * D;
       else if (cr.timer <= 0) {
         cr.state = 'walk';
-        cr.tx = W * between(0.27, 0.44);
+        cr.tx = L.X(between(0.27, 0.44));
         if (L.spots && L.spots.bed && Math.abs(cr.tx - L.spots.bed.x) < 150 * u) cr.tx = L.spots.bed.x + 170 * u;
         cr.trips = 1 + Math.floor(R() * 2);
       }
@@ -437,7 +437,7 @@ export function createSeaLife({ demo = false } = {}) {
         if (o.dark > 0.6) cr.trips = 0;
         if (cr.trips > 0) {
           cr.state = 'walk';
-          cr.tx = clamp(cr.x + between(-160, 160) * u, W * 0.26, W * 0.45);
+          cr.tx = clamp(cr.x + between(-160, 160) * u, L.X(0.26), L.X(0.45));
           if (L.spots && L.spots.bed && Math.abs(cr.tx - L.spots.bed.x) < 150 * u) cr.tx = L.spots.bed.x + Math.sign(cr.tx - L.spots.bed.x || 1) * 170 * u;
         } else cr.state = 'home';
       }
@@ -459,13 +459,23 @@ export function createSeaLife({ demo = false } = {}) {
     // travelling mound), and pops out the other side
     const bed = L.spots && L.spots.bed;
     const out = cr.state === 'walk' || cr.state === 'home' || cr.state === 'forage' || cr.state === 'wave';
-    const edge = bed ? Math.abs(cr.x - bed.x) - 125 * u : 1e9;
-    const digWant = out ? clamp(1 - edge / (45 * u)) : 0;
+    // the clam is 300 wide: under it the crab is fully down, and it digs in over 60 before
+    const edge = bed ? Math.abs(cr.x - bed.x) - 175 * u : 1e9;
+    const digWant = out ? clamp(1 - edge / (60 * u)) : 0;
     if (cr.state === 'forage' && Math.sin(t * 0.7 + cr.trips) > 0.93) cr.nibble = 1; // digs for a snack now and then
     cr.nibble = Math.max(0, (cr.nibble || 0) - dt * 0.5);
     const dig = Math.max(digWant, cr.nibble * 0.55);
     if (dig > (cr.dig || 0) + 0.05 && R() < dt * 30) grains.push({ x: cr.x + (R() - 0.5) * 30 * u, y: gy(cr.x) + 10 * u, vx: (R() - 0.5) * 90 * u, vy: -between(40, 110) * u, a: 0.8 });
     if (digWant > 0.6 && cr.walking && R() < dt * 14) grains.push({ x: cr.x + (R() - 0.5) * 24 * u, y: gy(cr.x) + 8 * u, vx: (R() - 0.5) * 60 * u, vy: -between(20, 60) * u, a: 0.6 });
+    // sand thrown up whenever it goes in or out of the sand (its burrow, or digging under)
+    const sunk = Math.max(cr.hide, dig);
+    const dS = sunk - (cr.prevSunk ?? sunk);
+    cr.prevSunk = sunk;
+    if (Math.abs(dS) > 0.004 && cr.state !== 'hidden') {
+      const gx = cr.state === 'peek' || cr.hide > 0.3 ? home : cr.x;
+      const n = Math.min(6, Math.ceil(Math.abs(dS) * 90));
+      for (let k = 0; k < n; k++) grains.push({ x: gx + (R() - 0.5) * 44 * u, y: gy(gx) + 12 * u, vx: (R() - 0.5) * 140 * u, vy: -between(50, 150) * u, a: 0.85 });
+    }
     cr.dig = dig;
     for (let i = grains.length - 1; i >= 0; i--) {
       const q = grains[i];
@@ -505,13 +515,13 @@ export function createSeaLife({ demo = false } = {}) {
 
     // --- puffer: pootles about low in the water, puffs up if Drip comes bounding at it
     if (!pf.init) {
-      Object.assign(pf, { x: W * 0.58, y: H * 0.6, vx: 1, init: true });
+      Object.assign(pf, { x: L.X(0.58), y: H * 0.6, vx: 1, init: true });
     }
     const asleep = o.dark > 0.6;
     pf.sleep = (pf.sleep || 0) + ((asleep ? 1 : 0) - (pf.sleep || 0)) * Math.min(1, dt * 0.5);
     pf.x += pf.vx * 22 * u * dt * (1 - pf.puff) * (1 - pf.sleep);
-    if (pf.x > W * 0.68) pf.vx = -1;
-    if (pf.x < W * 0.34) pf.vx = 1;
+    if (pf.x > L.X(0.68)) pf.vx = -1;
+    if (pf.x < L.X(0.34)) pf.vx = 1;
     pf.yy = pf.y + (gy(pf.x) - 30 * u - pf.y) * pf.sleep + Math.sin(t * 0.8) * 16 * u * (1 - pf.sleep * 0.8);
     pf.cool -= dt;
     if (dripMoving && Math.hypot(pf.x - dx, pf.yy - (drip.headY || 0)) < 230 * u && pf.cool <= 0) {
@@ -524,9 +534,23 @@ export function createSeaLife({ demo = false } = {}) {
     pf.puff += (want - pf.puff) * Math.min(1, dt * (want ? 9 : 1.5));
     if (pf.puff > 0.3) life.lookAt = life.lookAt && life.lookAt.pri > 1 ? life.lookAt : { x: pf.x, y: pf.yy, pri: 1 };
 
-    // --- seahorse: clings to the right kelp, turns shyly away when Drip comes near
-    const shy = near(W * 0.705, 260);
-    const wantDir = shy ? Math.sign(W * 0.705 - dx) || 1 : Math.sign(dx - W * 0.705) || -1;
+    // --- seahorse: drifts from kelp stalk to kelp stalk, upright, fins whirring; turns
+    // shyly away when Drip comes near; poked, it curls up pink and then darts to another stalk
+    if (sh.x == null) Object.assign(sh, { x: L.X(0.705), tx: L.X(0.705), y: H * 0.5, ty: H * 0.5, timer: between(6, 14), curl: 0, blush: 0 });
+    sh.timer -= dt;
+    if (sh.timer <= 0) {
+      sh.tx = L.X([0.66, 0.69, 0.705, 0.725, 0.75][Math.floor(R() * 5)]);
+      sh.ty = H * between(0.36, 0.56);
+      sh.timer = between(8, 18);
+    }
+    sh.curl = Math.max(0, sh.curl - dt * 0.45);
+    sh.blush = Math.max(0, sh.blush - dt * 0.3);
+    const v = sh.curl > 0.4 ? 0 : sh.curl > 0.05 ? 3 : 1;
+    sh.x += (sh.tx - sh.x) * Math.min(1, dt * 0.35 * v);
+    sh.y += (sh.ty - sh.y) * Math.min(1, dt * 0.3 * v);
+    const shy = near(sh.x, 260);
+    const moveDir = Math.abs(sh.tx - sh.x) > 8 * u ? Math.sign(sh.tx - sh.x) : 0;
+    const wantDir = moveDir || (shy ? Math.sign(sh.x - dx) || 1 : Math.sign(dx - sh.x) || -1);
     sh.dir += (wantDir - sh.dir) * Math.min(1, dt * 3);
     sh.rise += ((shy ? 1 : 0) - sh.rise) * Math.min(1, dt * 0.8);
 
@@ -546,6 +570,24 @@ export function createSeaLife({ demo = false } = {}) {
     }
   };
 
+  /** Testing: bring one out now. */
+  life.spawn = (what) => {
+    if (what === 'turtle') {
+      turtleAt = 0;
+      return true;
+    }
+    if (what === 'crab') {
+      cr.state = 'peek';
+      cr.timer = 1;
+      return true;
+    }
+    if (what === 'jelly') {
+      jellyAt = 0;
+      return true;
+    }
+    return false;
+  };
+
   /** A click at (x, y): the crab, puffer, turtle or seahorse reacts. True if it hit one. */
   life.touch = (x, y, L) => {
     const { W, H, u } = L;
@@ -557,7 +599,7 @@ export function createSeaLife({ demo = false } = {}) {
       (life.pending ||= []).push('surprise');
       return true;
     }
-    if (cr.state === 'hidden' && Math.hypot(x - W * 0.225, y - (L.groundAt(W * 0.225) + 10 * u)) < 60 * u) {
+    if (cr.state === 'hidden' && Math.hypot(x - L.X(0.225), y - (L.groundAt(L.X(0.225)) + 10 * u)) < 60 * u) {
       // a knock on the burrow: it peeks out to see who's there
       cr.state = 'peek';
       cr.timer = 2.5;
@@ -574,10 +616,13 @@ export function createSeaLife({ demo = false } = {}) {
       (life.pending ||= []).push('wave');
       return true;
     }
-    const shx = W * 0.705 + 26 * u;
-    if (Math.abs(x - shx) < 50 * u && Math.abs(y - H * 0.5) < 110 * u) {
-      sh.rise = 1;
-      sh.dir = -sh.dir;
+    const shx = (sh.x ?? L.X(0.705)) + 26 * u;
+    const shy0 = (sh.y ?? H * 0.5) - sh.rise * 40 * u;
+    if (Math.abs(x - shx) < 55 * u && Math.abs(y - shy0) < 110 * u) {
+      // shy: curls up and blushes, then darts off to another stalk
+      sh.curl = 1;
+      sh.blush = 1;
+      sh.timer = 2.2;
       return true;
     }
     return false;
@@ -587,14 +632,30 @@ export function createSeaLife({ demo = false } = {}) {
     const { W, H, u } = L;
     for (const j of jellies) jelly(g, j.x, j.y, j.s, t, j.ph, 0.3 + o.dark, j.a * 0.9);
     if (tu) turtle(g, tu.x, tu.yy, 1.15 * u, tu.dir, t, tu.wave);
-    seahorse(g, W * 0.705 + 26 * u, H * 0.5 - sh.rise * 40 * u + Math.sin(t * 0.7) * 6 * u, 1.4 * u, sh.dir > 0 ? 1 : -1, t, o.dark > 0.6 ? 1 : Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
+    {
+      const sx = (sh.x ?? L.X(0.705)) + 26 * u;
+      const sy = (sh.y ?? H * 0.5) - sh.rise * 40 * u + Math.sin(t * 0.7) * 6 * u;
+      g.save();
+      g.translate(sx, sy);
+      // curled up shy: tucked smaller, rocking
+      const c = sh.curl || 0;
+      g.rotate(Math.sin(t * 6) * 0.08 * c);
+      g.scale(1 - 0.18 * c, 1 - 0.25 * c);
+      seahorse(g, 0, 0, 1.4 * u, sh.dir > 0 ? 1 : -1, t, o.dark > 0.6 || c > 0.3 ? 1 : Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
+      if (sh.blush > 0.02) {
+        g.globalCompositeOperation = 'source-atop';
+        g.fillStyle = `rgba(255,120,170,${0.45 * sh.blush})`;
+        g.fillRect(-80 * u, -120 * u, 160 * u, 240 * u);
+      }
+      g.restore();
+    }
     puffer(g, pf.x, pf.yy, 1.5 * u, pf.vx, t, pf.puff, pf.sleep > 0.5);
   };
 
   life.drawFloor = (g, t, L) => {
     const { u } = L;
     const gy = L.groundAt;
-    const hx = L.W * 0.225;
+    const hx = L.X(0.225);
     // the burrow
     const by = gy(hx) + 16 * u;
     g.fillStyle = 'rgba(90,60,35,0.55)';
@@ -611,6 +672,27 @@ export function createSeaLife({ demo = false } = {}) {
     if (hide < 0.98) {
       const y = cr.state === 'hidden' || cr.state === 'peek' ? by + 2 * u : cr.y;
       crab(g, cr.x, y, 1.3 * u, t, { walking: cr.walking, snap: cr.snap, hide, wave: cr.wave, look: cr.look, blink: Math.max(0, Math.sin(t * 0.8 + 1) - 0.97) * 30 });
+    }
+    // a lip of sand in front of it while it's half in, so it comes up out of the sand
+    // instead of out of a hard line
+    if (hide > 0.04 && hide < 0.97) {
+      const lx = cr.state === 'hidden' || cr.state === 'peek' ? hx : cr.x;
+      const ly = cr.state === 'hidden' || cr.state === 'peek' ? by + 2 * u : cr.y;
+      const lw = 58 * u;
+      const lh = (10 + 8 * Math.sin(hide * Math.PI)) * u;
+      const lg = g.createRadialGradient(lx, ly, 0, lx, ly, lw);
+      lg.addColorStop(0, 'rgba(250,228,186,0.98)');
+      lg.addColorStop(0.75, 'rgba(232,204,156,0.9)');
+      lg.addColorStop(1, 'rgba(232,204,156,0)');
+      g.fillStyle = lg;
+      g.beginPath();
+      g.ellipse(lx, ly + 2 * u, lw, lh, 0, Math.PI, TAU);
+      g.ellipse(lx, ly + 2 * u, lw * 0.9, lh * 0.35, 0, 0, Math.PI);
+      g.fill();
+      g.fillStyle = 'rgba(150,115,70,0.25)';
+      g.beginPath();
+      g.ellipse(lx, ly - lh * 0.55, lw * 0.5, lh * 0.18, 0, 0, TAU);
+      g.fill();
     }
     if (dig > 0.3 && cr.state !== 'hidden') {
       // the mound it pushes along under the sand

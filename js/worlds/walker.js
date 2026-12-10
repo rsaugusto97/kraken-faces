@@ -197,7 +197,7 @@ export function createWalker() {
         D.y = a.y + (b.y - a.y) * e - Math.sin(p * Math.PI) * 140 * u;
         D.depth = a.depth + (b.depth - a.depth) * e;
         // fading into the dark hole on the way in, out of it on the way back
-        D.alpha = w.back ? clamp(p / 0.2) : clamp((1 - p) / 0.2);
+        D.alpha = w.to.fade === false ? 1 : w.back ? clamp(p / 0.2) : clamp((1 - p) / 0.2);
         D.vx = ((b.x - a.x) / w.dur) * 0.5;
         if (Math.abs(b.x - a.x) > 4) D.facing = Math.sign(b.x - a.x);
         D.rest = 0.4;

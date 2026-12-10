@@ -456,6 +456,271 @@ function castle(g, x, y, s, level, t) {
   g.restore();
 }
 
+
+// ---------------------------------------------------------------------------------------
+// things floating at the surface, seen from just below: a flip-flop, a swim ring, a rubber
+// duck, a beach ball, a leaf, and a toy sailboat that drags ripples behind it
+
+function floaterShape(g, f, s, t) {
+  g.lineJoin = 'round';
+  if (f.type === 'sandal') {
+    g.fillStyle = '#ff7aa8';
+    g.beginPath();
+    g.roundRect(-36 * s, -4 * s, 72 * s, 10 * s, 5 * s);
+    g.fill();
+    g.fillStyle = '#d9547f';
+    g.fillRect(-36 * s, 3 * s, 72 * s, 3 * s);
+    g.strokeStyle = '#3cc0d8';
+    g.lineWidth = 4 * s;
+    g.beginPath();
+    g.moveTo(-14 * s, -4 * s);
+    g.quadraticCurveTo(2 * s, -22 * s, 16 * s, -4 * s);
+    g.stroke();
+  } else if (f.type === 'ring') {
+    const segs = 8;
+    for (let i = 0; i < segs; i++) {
+      g.fillStyle = i % 2 ? '#ffffff' : '#ff5a5a';
+      g.beginPath();
+      g.ellipse(-38 * s + (i + 0.5) * (76 / segs) * s, 0, (76 / segs / 2 + 0.6) * s, 14 * s, 0, 0, TAU);
+      g.fill();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath();
+    g.ellipse(-8 * s, -6 * s, 24 * s, 3 * s, 0, 0, TAU);
+    g.fill();
+  } else if (f.type === 'duck') {
+    g.fillStyle = '#ffd23f';
+    g.beginPath();
+    g.ellipse(0, 0, 24 * s, 15 * s, 0, 0, TAU);
+    g.fill();
+    g.beginPath();
+    g.ellipse(-24 * s, -8 * s, 8 * s, 6 * s, -0.5, 0, TAU); // tail
+    g.fill();
+    g.beginPath();
+    g.arc(14 * s, -18 * s, 11 * s, 0, TAU);
+    g.fill();
+    g.fillStyle = '#ff8a1c';
+    g.beginPath();
+    g.ellipse(26 * s, -16 * s, 7 * s, 3.5 * s, 0, 0, TAU);
+    g.fill();
+    g.fillStyle = '#1b2a4a';
+    g.beginPath();
+    g.arc(17 * s, -21 * s, 2.2 * s, 0, TAU);
+    g.fill();
+  } else if (f.type === 'ball') {
+    const cols = ['#ff5a5a', '#ffffff', '#3c9cff', '#ffd23f', '#ffffff', '#4fd18b'];
+    g.save();
+    g.rotate(f.spin);
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = cols[i];
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.arc(0, 0, 24 * s, (i / 6) * TAU, ((i + 1) / 6) * TAU);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+    g.fillStyle = 'rgba(255,255,255,0.4)';
+    g.beginPath();
+    g.ellipse(-8 * s, -10 * s, 8 * s, 4 * s, -0.5, 0, TAU);
+    g.fill();
+  } else if (f.type === 'leaf') {
+    g.fillStyle = '#e08a2a';
+    g.beginPath();
+    g.moveTo(-22 * s, 0);
+    g.quadraticCurveTo(0, -14 * s, 22 * s, 0);
+    g.quadraticCurveTo(0, 12 * s, -22 * s, 0);
+    g.fill();
+    g.strokeStyle = '#a85a14';
+    g.lineWidth = 1.5 * s;
+    g.beginPath();
+    g.moveTo(-22 * s, 0);
+    g.lineTo(24 * s, 0);
+    g.stroke();
+  } else if (f.type === 'boat') {
+    // a little wooden toy boat: red hull below, white sail above the water
+    g.fillStyle = '#e8473a';
+    g.beginPath();
+    g.moveTo(-50 * s, -6 * s);
+    g.lineTo(50 * s, -6 * s);
+    g.quadraticCurveTo(44 * s, 14 * s, 26 * s, 16 * s);
+    g.lineTo(-30 * s, 16 * s);
+    g.quadraticCurveTo(-46 * s, 12 * s, -50 * s, -6 * s);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.fillRect(-50 * s, -2 * s, 100 * s, 4 * s);
+    g.fillStyle = '#6b4a32';
+    g.fillRect(-12 * s, 14 * s, 18 * s, 10 * s); // keel
+    g.fillRect(-2 * s, -60 * s, 4 * s, 54 * s); // mast
+    g.fillStyle = 'rgba(255,250,240,0.95)';
+    g.beginPath();
+    g.moveTo(2 * s, -58 * s);
+    g.quadraticCurveTo(30 * s + Math.sin(t * 2) * 3 * s, -30 * s, 34 * s, -10 * s);
+    g.lineTo(2 * s, -10 * s);
+    g.closePath();
+    g.fill();
+  }
+}
+
+const FLOATERS = ['sandal', 'ring', 'duck', 'ball', 'boat', 'boat'];
+
+// ---------------------------------------------------------------------------------------
+// a coral arch and a little cave, out in the middle distance
+
+function coralArch(g, s, t) {
+  // two knobbly pillars leaning together into an arch, crusted with coral and polyps
+  const pillar = (x0, lean) => {
+    g.beginPath();
+    g.moveTo(x0 - 46 * s, 0);
+    g.bezierCurveTo(x0 - 50 * s, -120 * s, x0 + lean * 40 * s - 40 * s, -220 * s, x0 + lean * 120 * s, -260 * s);
+    g.lineTo(x0 + lean * 120 * s + lean * 10 * s, -200 * s);
+    g.bezierCurveTo(x0 + lean * 30 * s + 26 * s, -170 * s, x0 + 34 * s, -100 * s, x0 + 40 * s, 0);
+    g.closePath();
+  };
+  const fill = g.createLinearGradient(0, -280 * s, 0, 0);
+  fill.addColorStop(0, '#f39a8a');
+  fill.addColorStop(1, '#b8566a');
+  g.fillStyle = fill;
+  pillar(-130 * s, 1);
+  g.fill();
+  pillar(130 * s, -1);
+  g.fill();
+  // the keystone where they meet
+  g.beginPath();
+  g.ellipse(0, -262 * s, 70 * s, 34 * s, 0, 0, Math.PI * 2);
+  g.fill();
+  // texture: pores and polyps
+  g.fillStyle = 'rgba(120,40,60,0.25)';
+  for (let i = 0; i < 46; i++) {
+    const a = (i * 2.39996) % (Math.PI * 2);
+    const side = i % 2 ? 1 : -1;
+    const k = ((i * 37) % 100) / 100;
+    const x = side * (130 - k * 110) * s + Math.cos(a) * 14 * s;
+    const y = -k * 250 * s + Math.sin(a) * 10 * s;
+    g.beginPath();
+    g.arc(x, y, (2 + (i % 3)) * s, 0, Math.PI * 2);
+    g.fill();
+  }
+  // soft coral tufts on top, swaying
+  const tuft = (x, y, c) => {
+    g.strokeStyle = c;
+    g.lineWidth = 5 * s;
+    g.lineCap = 'round';
+    for (let k = -2; k <= 2; k++) {
+      const sw = Math.sin(t * 1.4 + x * 0.01 + k) * 6 * s;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.quadraticCurveTo(x + k * 6 * s + sw * 0.5, y - 18 * s, x + k * 10 * s + sw, y - 32 * s);
+      g.stroke();
+    }
+  };
+  tuft(-40 * s, -290 * s, '#ffd36a');
+  tuft(30 * s, -292 * s, '#b48cff');
+  tuft(-150 * s, -120 * s, '#7fe0c0');
+  tuft(150 * s, -140 * s, '#ffd36a');
+  // a sea fan at its foot
+  g.strokeStyle = '#8a6ad8';
+  g.lineWidth = 3 * s;
+  for (let k = 0; k < 7; k++) {
+    g.beginPath();
+    g.moveTo(190 * s, 0);
+    g.lineTo(190 * s + (k - 3) * 16 * s, -70 * s - Math.abs(k - 3) * -6 * s);
+    g.stroke();
+  }
+}
+
+function caveRock(g, s, t, peek, dark, mouthOnly) {
+  if (!mouthOnly) {
+  // a big rounded rock with mossy shoulders and a dark arched mouth at its foot
+  const rock = g.createLinearGradient(0, -230 * s, 0, 0);
+  rock.addColorStop(0, '#93a3b0');
+  rock.addColorStop(1, '#4b5a68');
+  g.fillStyle = rock;
+  g.beginPath();
+  g.moveTo(-200 * s, 0);
+  g.bezierCurveTo(-220 * s, -150 * s, -90 * s, -250 * s, 20 * s, -236 * s);
+  g.bezierCurveTo(150 * s, -226 * s, 230 * s, -120 * s, 200 * s, 0);
+  g.closePath();
+  g.fill();
+  g.fillStyle = 'rgba(110,175,95,0.6)';
+  g.beginPath();
+  g.ellipse(-70 * s, -214 * s, 90 * s, 26 * s, -0.2, 0, Math.PI * 2);
+  g.ellipse(80 * s, -200 * s, 70 * s, 20 * s, 0.25, 0, Math.PI * 2);
+  g.fill();
+  }
+  // the mouth (a rim of lighter stone, then the dark)
+  g.fillStyle = 'rgba(150,170,180,0.55)';
+  g.beginPath();
+  g.moveTo(-74 * s, 0);
+  g.bezierCurveTo(-78 * s, -82 * s, -36 * s, -114 * s, 0, -114 * s);
+  g.bezierCurveTo(36 * s, -114 * s, 78 * s, -82 * s, 74 * s, 0);
+  g.closePath();
+  g.fill();
+  const m = g.createRadialGradient(0, -40 * s, 0, 0, -40 * s, 90 * s);
+  m.addColorStop(0, '#050d14');
+  m.addColorStop(1, '#1a2a36');
+  g.fillStyle = m;
+  g.beginPath();
+  g.moveTo(-62 * s, 0);
+  g.bezierCurveTo(-66 * s, -70 * s, -30 * s, -100 * s, 0, -100 * s);
+  g.bezierCurveTo(30 * s, -100 * s, 66 * s, -70 * s, 62 * s, 0);
+  g.closePath();
+  g.fill();
+  // his eyes in the dark when he's inside (they blink)
+  if (peek > 0.02) {
+    const blink = Math.sin(t * 1.3) > 0.97 ? 0.15 : 1;
+    g.fillStyle = `rgba(255,255,255,${0.95 * peek})`;
+    for (const ex of [-14, 14]) {
+      g.beginPath();
+      g.ellipse(ex * s, -48 * s, 6 * s, 8 * s * blink, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  // something glowing deep inside at night
+  if (dark > 0.3) {
+    const gl = g.createRadialGradient(10 * s, -30 * s, 0, 10 * s, -30 * s, 50 * s);
+    gl.addColorStop(0, `rgba(120,255,220,${0.35 * dark})`);
+    gl.addColorStop(1, 'rgba(120,255,220,0)');
+    g.fillStyle = gl;
+    g.beginPath();
+    g.arc(10 * s, -30 * s, 50 * s, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+/** Draw something in the middle distance through the water's veil. */
+function hazed(g, pg, key, w, h, x, y, u, o, draw, t = 0) {
+  // drawn, tinted and blurred into a cache a few times a second; each frame is one blit
+  let c = pg[key];
+  if (!c || c.out.width !== w || c.out.height !== h) {
+    c = pg[key] = { buf: document.createElement('canvas'), out: document.createElement('canvas'), at: -1 };
+    c.buf.width = c.out.width = w;
+    c.buf.height = c.out.height = h;
+  }
+  if (c.at < 0 || Math.abs(t - c.at) > 0.12 || c.dark !== Math.round(o.dark * 20)) {
+    c.at = t;
+    c.dark = Math.round(o.dark * 20);
+    const b = c.buf.getContext('2d');
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.clearRect(0, 0, w, h);
+    b.translate(w / 2, h * 0.9);
+    draw(b);
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.globalCompositeOperation = 'source-atop';
+    const day = 1 - o.dark;
+    b.fillStyle = `rgba(${Math.round(70 + 40 * day)},${Math.round(130 + 60 * day)},${Math.round(170 + 40 * day)},${0.3 + o.dark * 0.25})`;
+    b.fillRect(0, 0, w, h);
+    b.globalCompositeOperation = 'source-over';
+    const q = c.out.getContext('2d');
+    q.clearRect(0, 0, w, h);
+    q.filter = `blur(${(1.2 * u).toFixed(1)}px)`;
+    q.drawImage(c.buf, 0, 0);
+    q.filter = 'none';
+  }
+  g.drawImage(c.out, x - w / 2, y - h * 0.9);
+}
+
+
 // ---------------------------------------------------------------------------------------
 
 export function createPlayground() {
@@ -466,6 +731,9 @@ export function createPlayground() {
     castle: { level: loadCastle(), poke: 0 },
     bubbles: [],
     sparkles: [],
+    floaters: [],
+    ripples: [],
+    floatAt: between(20, 60),
     events: [],
   };
 
@@ -473,13 +741,15 @@ export function createPlayground() {
   pg.layout = (L) => {
     if (L.compact) return null;
     const { W, u, groundAt } = L;
-    const at = (f) => ({ x: W * f, y: groundAt(W * f) + 10 * u });
-    const wreckX = W * 0.635;
+    const at = (f) => ({ x: L.X(f), y: groundAt(L.X(f)) + 10 * u });
+    const wreckX = L.X(0.635);
     return {
       wreck: { x: wreckX, y: L.floorY + 30 * u, s: 1.1 * u },
       chest: at(0.418),
       vent: at(0.565),
       castle: at(0.672),
+      arch: { x: L.X(0.47), y: L.floorY + 24 * u, s: 0.85 * u },
+      cave: { x: L.X(0.135), y: L.floorY + 4 * u, s: 0.9 * u },
     };
   };
 
@@ -493,6 +763,8 @@ export function createPlayground() {
       vent: { x: P.vent.x, y: P.vent.y },
       castle: { x: P.castle.x - 96 * u, y: P.castle.y },
       wreck: { x: P.wreck.x - 120 * u, y: L.groundAt(P.wreck.x - 120 * u) + 10 * u },
+      arch: { x: P.arch.x + 60 * u, y: L.groundAt(P.arch.x + 60 * u) + 10 * u },
+      cave: { x: P.cave.x + 110 * u, y: L.groundAt(P.cave.x + 110 * u) + 10 * u },
     };
   };
 
@@ -503,6 +775,16 @@ export function createPlayground() {
     const { x, y, s } = P.wreck;
     const [dx, dy] = rot(-10 * s, -70 * s, -0.1);
     return { x: x + dx, y: y + dy + 30 * s, depth: 0.42 };
+  };
+
+  /** The way into the cave, and through the arch (he swims into the distance for both). */
+  pg.caveDoor = (L) => {
+    const P = pg.layout(L);
+    return P ? { x: P.cave.x, y: P.cave.y - 10 * L.u, depth: 0.5 } : null;
+  };
+  pg.archDoor = (L) => {
+    const P = pg.layout(L);
+    return P ? { x: P.arch.x, y: P.arch.y - 120 * P.arch.s, depth: 0.6, fade: false } : null;
   };
 
   /** He's playing at one: open the chest, build the castle, peek from the wreck. */
@@ -526,8 +808,9 @@ export function createPlayground() {
   };
 
   /** He's inside the wreck: his face pops up at a porthole. */
-  pg.inWreck = (on) => {
-    pg.wreck.inside = on;
+  pg.inWreck = (on, where = 'wreck') => {
+    pg.wreck.inside = on && where === 'wreck';
+    pg.caveIn = on && where === 'cave';
   };
 
   pg.step = (dt, t, L, drip) => {
@@ -557,6 +840,32 @@ export function createPlayground() {
       b.x += Math.sin(b.ph) * 18 * u * dt;
       if (b.y < L.surfaceY + 20 * u) pg.bubbles.splice(i, 1);
     }
+    // something drifts across the surface now and then (more in summer, none under ice)
+    pg.floatAt -= dt;
+    if (pg.floatAt <= 0 && pg.floaters.length < 2 && !L.iced) {
+      pg.spawn(FLOATERS[Math.floor(R() * FLOATERS.length)], L);
+      pg.floatAt = between(50, 140);
+    }
+    for (let i = pg.floaters.length - 1; i >= 0; i--) {
+      const f = pg.floaters[i];
+      f.x += f.vx * dt;
+      f.bobV += (-f.bob * 30 - f.bobV * 3) * dt;
+      f.bob += f.bobV * dt;
+      f.spin += f.vx * dt * 0.01 + f.spinV * dt;
+      f.spinV *= Math.exp(-dt * 1.5);
+      f.rip -= dt;
+      if (f.rip <= 0) {
+        f.rip = f.type === 'boat' ? 0.35 : 1.4;
+        pg.ripples.push({ x: f.x - Math.sign(f.vx) * (f.type === 'boat' ? 40 : 10) * u, r: (f.type === 'boat' ? 30 : 20) * u, a: f.type === 'boat' ? 0.55 : 0.35, v: f.type === 'boat' ? 70 : 40 });
+      }
+      if ((f.vx > 0 && f.x > L.W + 160 * u) || (f.vx < 0 && f.x < -160 * u)) pg.floaters.splice(i, 1);
+    }
+    for (let i = pg.ripples.length - 1; i >= 0; i--) {
+      const r = pg.ripples[i];
+      r.r += r.v * u * dt;
+      r.a -= dt * 0.35;
+      if (r.a <= 0) pg.ripples.splice(i, 1);
+    }
     for (let i = pg.sparkles.length - 1; i >= 0; i--) {
       const p = pg.sparkles[i];
       p.x += p.vx * dt;
@@ -567,10 +876,86 @@ export function createPlayground() {
     }
   };
 
+  /** Testing (and the timer): send one drifting across. */
+  pg.spawn = (what, L) => {
+    const type = what === 'floater' ? FLOATERS[Math.floor(R() * FLOATERS.length)] : what;
+    if (!['sandal', 'ring', 'duck', 'ball', 'boat', 'leaf'].includes(type)) return false;
+    const { W, u } = L;
+    const dir = R() < 0.5 ? 1 : -1;
+    pg.floaters.push({ type, x: dir > 0 ? -140 * u : W + 140 * u, vx: dir * between(type === 'boat' ? 40 : 16, type === 'boat' ? 60 : 32) * u, bob: 0, bobV: 0, spin: 0, spinV: 0, ph: R() * TAU, rip: 0 });
+    return true;
+  };
+
+  /** The surface: what's floating, its ripples, and its shadow down on the sand. */
+  pg.drawSurface = (g, t, L, o) => {
+    if (!pg.floaters.length && !pg.ripples.length) return;
+    const { u } = L;
+    const sy = L.surfaceY + 30 * u;
+    g.save();
+    // ripples spreading on the underside of the surface
+    for (const r of pg.ripples) {
+      g.strokeStyle = `rgba(230,250,255,${r.a})`;
+      g.lineWidth = 2 * u;
+      g.beginPath();
+      g.ellipse(r.x, sy + 2 * u, r.r, r.r * 0.16, 0, 0, TAU);
+      g.stroke();
+    }
+    for (const f of pg.floaters) {
+      const y = sy + Math.sin(t * 1.6 + f.ph) * 3 * u + f.bob * u;
+      const s = (f.type === 'boat' ? 1.7 : 1.5) * u;
+      // its shadow, far below on the sand
+      const gy = L.groundAt(f.x) + 6 * u;
+      const sh = g.createRadialGradient(f.x, gy, 0, f.x, gy, 70 * s);
+      sh.addColorStop(0, `rgba(40,60,80,${0.22 * (1 - o.dark)})`);
+      sh.addColorStop(1, 'rgba(40,60,80,0)');
+      g.fillStyle = sh;
+      g.save();
+      g.translate(f.x, gy);
+      g.scale(1, 0.22);
+      g.translate(-f.x, -gy);
+      g.beginPath();
+      g.arc(f.x, gy, 70 * s, 0, TAU);
+      g.fill();
+      g.restore();
+      // the object: what's under the water clearly, what's above it hazy
+      g.save();
+      g.translate(f.x, y);
+      g.scale(Math.sign(f.vx) || 1, 1);
+      g.rotate(Math.sin(t * 1.2 + f.ph) * 0.06);
+      g.save();
+      g.beginPath();
+      g.rect(-120 * s, 0, 240 * s, 120 * s);
+      g.clip();
+      floaterShape(g, f, s, t);
+      g.restore();
+      g.save();
+      g.globalAlpha = 0.45;
+      g.beginPath();
+      g.rect(-120 * s, -120 * s, 240 * s, 120 * s);
+      g.clip();
+      floaterShape(g, f, s, t);
+      g.restore();
+      g.restore();
+      // the bright meniscus where it meets the surface
+      g.strokeStyle = 'rgba(240,255,255,0.7)';
+      g.lineWidth = 2 * u;
+      g.beginPath();
+      g.ellipse(f.x, y + 1 * u, (f.type === 'boat' ? 56 : 34) * s, 4 * u, 0, 0, TAU);
+      g.stroke();
+    }
+    g.restore();
+  };
+
   /** The wreck, out in the distance: drawn behind the near sand, softened by the water. */
   pg.drawBack = (g, t, L, o) => {
     const P = pg.layout(L);
     if (!P) return;
+    {
+      const { u } = L;
+      const A = P.arch;
+      hazed(g, pg, 'archBuf', Math.ceil(520 * A.s), Math.ceil(400 * A.s), A.x, A.y, u, o, (b) => coralArch(b, A.s, t), t);
+      pg._o = o;
+    }
     const { x, y, s } = P.wreck;
     const { u } = L;
     let buf = pg.buf;
@@ -616,6 +1001,28 @@ export function createPlayground() {
 
   /** The chest, vent and castle on the near sand, and their bubbles and sparkles. */
   pg.drawFloor = (g, t, L) => {
+    {
+      const P = pg.layout(L);
+      if (P) {
+      const { u } = L;
+      const C = P.cave;
+      pg.cavePeek = (pg.cavePeek || 0) + ((pg.caveIn ? 1 : 0) - (pg.cavePeek || 0)) * 0.08;
+      hazed(g, pg, 'caveBuf', Math.ceil(480 * C.s), Math.ceil(300 * C.s), C.x, C.y, u, pg._o || { dark: 0 }, (b) => caveRock(b, C.s, t, 0, (pg._o ? pg._o.dark : 0), true), t);
+      // his eyes in the cave mouth, crisp (they're bright)
+      if (pg.cavePeek > 0.02) {
+        g.save();
+        g.translate(C.x, C.y);
+        const blink = Math.sin(t * 1.3) > 0.97 ? 0.15 : 1;
+        g.fillStyle = `rgba(255,255,255,${0.95 * pg.cavePeek})`;
+        for (const ex of [-14, 14]) {
+          g.beginPath();
+          g.ellipse(ex * C.s, -48 * C.s, 6 * C.s, 8 * C.s * blink, 0, 0, TAU);
+          g.fill();
+        }
+        g.restore();
+      }
+      }
+    }
     const P = pg.layout(L);
     if (!P) return;
     const { u } = L;
@@ -654,6 +1061,15 @@ export function createPlayground() {
     const P = pg.layout(L);
     if (!P) return null;
     const { u } = L;
+    for (const f of pg.floaters) {
+      if (Math.abs(x - f.x) < 60 * u && Math.abs(y - (L.surfaceY + 30 * u)) < 70 * u) {
+        f.bobV = 60;
+        f.spinV = 4;
+        f.vx *= 1.6;
+        pg.ripples.push({ x: f.x, r: 20 * u, a: 0.7, v: 90 });
+        return 'floater';
+      }
+    }
     const near = (p, rx, ry, oy = 0) => Math.abs(x - p.x) < rx * u && Math.abs(y - (p.y + oy * u)) < ry * u;
     if (near(P.chest, 60, 50, -36)) {
       pg.chest.want = 1;
@@ -668,6 +1084,14 @@ export function createPlayground() {
     if (near(P.castle, 70, 70, -40)) {
       pg.castle.poke = 1;
       return 'castle';
+    }
+    if (Math.abs(x - P.cave.x) < 190 * P.cave.s && y > P.cave.y - 230 * P.cave.s && y < P.cave.y) {
+      for (let k = 0; k < 8; k++) pg.bubbles.push({ x: P.cave.x + (R() - 0.5) * 60 * u, y: P.cave.y - 60 * u, r: between(2, 5) * u, v: between(50, 120) * u, ph: R() * TAU, a: 0.9 });
+      return 'cave';
+    }
+    if (Math.abs(x - P.arch.x) < 200 * P.arch.s && y > P.arch.y - 300 * P.arch.s && y < P.arch.y) {
+      for (let k = 0; k < 8; k++) pg.sparkles.push({ x: P.arch.x + (R() - 0.5) * 200 * u, y: P.arch.y - 260 * u, vx: (R() - 0.5) * 60 * u, vy: between(-40, 10) * u, a: 1 });
+      return 'arch';
     }
     const { x: wx, y: wy, s } = P.wreck;
     if (Math.abs(x - wx) < 340 * s && y > wy - 300 * s && y < wy + 20 * s) {

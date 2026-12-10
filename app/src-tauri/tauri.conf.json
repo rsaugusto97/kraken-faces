@@ -26,6 +26,7 @@
       "../../index.html": "web/index.html",
       "../../desk.html": "web/desk.html",
       "../../memory.html": "web/memory.html",
+      "../../test.html": "web/test.html",
       "../../css/": "web/css/",
       "../../js/": "web/js/",
       "../../fonts/": "web/fonts/",

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test Drip</title>
+<style>
+  body { margin: 0; font: 15px/1.4 Nunito, system-ui, sans-serif; background: #0b2f52; color: #eaf6ff; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 22px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.note { margin: 0 0 18px; color: #9cc6e6; font-size: 13px; }
+  section { background: rgba(255,255,255,0.06); border-radius: 12px; padding: 12px 14px 14px; margin-bottom: 12px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8fd0ff; margin: 0 0 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; font-size: 13px; border: 0; border-radius: 999px; padding: 6px 12px; background: #1d5a8c; color: #fff; cursor: pointer; }
+  button:hover { background: #2b78b5; }
+  button.on { background: #4fd18b; color: #062; }
+  button.reset { background: #c8484a; }
+  label { font-size: 13px; color: #cfe8ff; display: flex; align-items: center; gap: 10px; }
+  input[type=range] { flex: 1; }
+  #status { font-size: 12px; color: #9cc6e6; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Test Drip</h1>
+  <p class="note">Shows any state on the desktop right now. Nothing here is saved; Reset goes back to the live weather and time.</p>
+  <section><h2>Weather</h2><div class="row" id="wx"></div></section>
+  <section>
+    <h2>Time of day</h2>
+    <label><span id="tlabel">12:00</span><input id="time" type="range" min="0" max="1439" step="15" value="720"></label>
+    <div class="row" style="margin-top:8px" id="times"></div>
+  </section>
+  <section><h2>Season</h2><div class="row" id="season"></div></section>
+  <section><h2>Drip</h2><div class="row" id="drip"></div></section>
+  <section><h2>Places to play</h2><div class="row" id="play"></div></section>
+  <section><h2>Visitors</h2><div class="row" id="visit"></div></section>
+  <section><div class="row"><button class="reset" id="reset">Reset to live</button></div><div id="status"></div></section>
+</main>
+<script type="module" src="js/test-panel.js"></script>
+</body>
+</html>

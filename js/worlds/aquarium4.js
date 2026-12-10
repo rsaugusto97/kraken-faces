@@ -174,7 +174,7 @@ function paintFar(L) {
     g.fillStyle = `rgba(${30 - band * 6},${120 - band * 14},${178 - band * 12},${a})`;
     for (let i = 0; i < n; i++) {
       let x = (i + 0.2 + r() * 0.6) / n * W;
-      if (Math.abs(x - W * 0.48) < W * 0.1) x += W * 0.14 * Math.sign(x - W * 0.48 || 1);
+      if (Math.abs(x - L.X(0.48)) < W * 0.1) x += W * 0.14 * Math.sign(x - L.X(0.48) || 1);
       const h = H * (0.15 + r() * hmax);
       const w = (40 + r() * 60 + band * 20) * u;
       const lean = (r() - 0.5) * w * 0.6;
@@ -193,7 +193,7 @@ function paintFar(L) {
   // a distant arch, the far landmark
   g.fillStyle = 'rgba(40,118,170,0.42)';
   g.beginPath();
-  const ax = W * 0.64;
+  const ax = L.X(0.64);
   const ay = H * 0.78;
   g.moveTo(ax - 200 * u, ay);
   g.bezierCurveTo(ax - 190 * u, ay - 260 * u, ax + 150 * u, ay - 300 * u, ax + 210 * u, ay);
@@ -239,27 +239,27 @@ function paintMid(L) {
   const floor = H * 0.835;
   if (!style || style === 'mossy') {
     // left: a big boulder framing the side, a tall one behind, smaller ones stepping down toward Drip
-    mossyBoulder(g, W * 0.135, floor - 6 * u, W * 0.075, H * 0.2, u, 21);
-    mossyBoulder(g, W * 0.03, floor + 10 * u, W * 0.14, H * 0.27, u, 22);
-    mossyBoulder(g, W * 0.185, floor + 6 * u, W * 0.06, H * 0.09, u, 23);
-    mossyBoulder(g, W * 0.245, floor + 4 * u, W * 0.026, H * 0.035, u, 24, { sprouts: false });
-    pebbles(g, W * 0.22, floor + 8 * u, W * 0.08, u, 25);
+    mossyBoulder(g, L.X(0.135), floor - 6 * u, L.Wr * 0.075, H * 0.2, u, 21);
+    mossyBoulder(g, L.X(0.03), floor + 10 * u, L.Wr * 0.14, H * 0.27, u, 22);
+    mossyBoulder(g, L.X(0.185), floor + 6 * u, L.Wr * 0.06, H * 0.09, u, 23);
+    mossyBoulder(g, L.X(0.245), floor + 4 * u, L.Wr * 0.026, H * 0.035, u, 24, { sprouts: false });
+    pebbles(g, L.X(0.22), floor + 8 * u, L.Wr * 0.08, u, 25);
     // right: behind the pipe, a little smaller
-    mossyBoulder(g, W * 0.985, floor + 8 * u, W * 0.105, H * 0.2, u, 31);
-    mossyBoulder(g, W * 0.89, floor + 6 * u, W * 0.05, H * 0.075, u, 32);
-    mossyBoulder(g, W * 0.8, floor + 4 * u, W * 0.022, H * 0.03, u, 33, { sprouts: false });
-    pebbles(g, W * 0.84, floor + 8 * u, W * 0.06, u, 34);
+    mossyBoulder(g, L.X(0.985), floor + 8 * u, L.Wr * 0.105, H * 0.2, u, 31);
+    mossyBoulder(g, L.X(0.89), floor + 6 * u, L.Wr * 0.05, H * 0.075, u, 32);
+    mossyBoulder(g, L.X(0.8), floor + 4 * u, L.Wr * 0.022, H * 0.03, u, 33, { sprouts: false });
+    pebbles(g, L.X(0.84), floor + 8 * u, L.Wr * 0.06, u, 34);
   } else if (paint) {
-    paint(g, W * 0.07, H * 0.84, W * 0.3, H * 0.5, u, 11);
-    paint(g, W * 0.25, H * 0.84, W * 0.13, H * 0.2, u, 12);
-    paint(g, W * 0.95, H * 0.84, W * 0.2, H * 0.38, u, 13);
-    paint(g, W * 0.77, H * 0.84, W * 0.09, H * 0.13, u, 14);
+    paint(g, L.X(0.07), H * 0.84, L.Wr * 0.3, H * 0.5, u, 11);
+    paint(g, L.X(0.25), H * 0.84, L.Wr * 0.13, H * 0.2, u, 12);
+    paint(g, L.X(0.95), H * 0.84, L.Wr * 0.2, H * 0.38, u, 13);
+    paint(g, L.X(0.77), H * 0.84, L.Wr * 0.09, H * 0.13, u, 14);
   } else {
     // the earlier cloud-like outcrops, kept for comparison (?rocks=old)
-    outcrop(g, W * 0.06, H * 0.84, W * 0.3, H * 0.5, u, 11, rockA, CORALS);
-    outcrop(g, W * 0.24, H * 0.84, W * 0.14, H * 0.2, u, 12, rockA, [CORALS[3], CORALS[0], CORALS[4]]);
-    outcrop(g, W * 0.95, H * 0.84, W * 0.2, H * 0.38, u, 13, rockA, [CORALS[2], CORALS[1], CORALS[0]]);
-    outcrop(g, W * 0.76, H * 0.84, W * 0.1, H * 0.13, u, 14, rockA, [CORALS[4], CORALS[2]]);
+    outcrop(g, L.X(0.06), H * 0.84, L.Wr * 0.3, H * 0.5, u, 11, rockA, CORALS);
+    outcrop(g, L.X(0.24), H * 0.84, L.Wr * 0.14, H * 0.2, u, 12, rockA, [CORALS[3], CORALS[0], CORALS[4]]);
+    outcrop(g, L.X(0.95), H * 0.84, L.Wr * 0.2, H * 0.38, u, 13, rockA, [CORALS[2], CORALS[1], CORALS[0]]);
+    outcrop(g, L.X(0.76), H * 0.84, L.Wr * 0.1, H * 0.13, u, 14, rockA, [CORALS[4], CORALS[2]]);
   }
   g.filter = 'none';
   // water sits between us and the rocks: a cool haze, deeper toward the floor
@@ -380,14 +380,14 @@ function paintGround(L) {
     g.restore();
   }
   // a pool of sunlight where Drip stands
-  const sp = g.createRadialGradient(W * 0.48, gy(W * 0.48) + 30 * u, 0, W * 0.48, gy(W * 0.48) + 30 * u, 380 * u);
+  const sp = g.createRadialGradient(L.X(0.48), gy(L.X(0.48)) + 30 * u, 0, L.X(0.48), gy(L.X(0.48)) + 30 * u, 380 * u);
   sp.addColorStop(0, 'rgba(255,255,240,0.5)');
   sp.addColorStop(1, 'rgba(255,255,240,0)');
   g.fillStyle = sp;
   g.save();
-  g.translate(W * 0.48, gy(W * 0.48) + 30 * u);
+  g.translate(L.X(0.48), gy(L.X(0.48)) + 30 * u);
   g.scale(1, 0.3);
-  g.translate(-W * 0.48, -(gy(W * 0.48) + 30 * u));
+  g.translate(-L.X(0.48), -(gy(L.X(0.48)) + 30 * u));
   g.fillRect(0, 0, W, H * 2);
   g.restore();
   g.restore();
@@ -476,14 +476,14 @@ function paintGround(L) {
     }
     g.restore();
   };
-  peb(W * 0.31, 36 * u, 10 * u);
-  peb(W * 0.325, 46 * u, 6 * u);
-  spiral(W * 0.415, 96 * u, 26 * u);
-  scallop(W * 0.575, 62 * u, 22 * u, ['#ffe2ec', '#f59ab8']);
-  peb(W * 0.6, 64 * u, 7 * u);
-  dollar(W * 0.69, 150 * u, 36 * u);
-  peb(W * 0.22, 175 * u, 18 * u);
-  scallop(W * 0.81, 126 * u, 20 * u, ['#fff2d0', '#f2bf6a']);
+  peb(L.X(0.31), 36 * u, 10 * u);
+  peb(L.X(0.325), 46 * u, 6 * u);
+  spiral(L.X(0.415), 96 * u, 26 * u);
+  scallop(L.X(0.575), 62 * u, 22 * u, ['#ffe2ec', '#f59ab8']);
+  peb(L.X(0.6), 64 * u, 7 * u);
+  dollar(L.X(0.69), 150 * u, 36 * u);
+  peb(L.X(0.22), 175 * u, 18 * u);
+  scallop(L.X(0.81), 126 * u, 20 * u, ['#fff2d0', '#f2bf6a']);
   return c;
 }
 
@@ -493,14 +493,14 @@ function paintFront(L) {
   const { c, g } = makeLayer(W, H, dpr);
   g.filter = `blur(${(14 * u).toFixed(1)}px)`;
   // bottom-left: a big kelp blade sweeping in from the corner, with a few grass blades
-  const kb = g.createLinearGradient(0, H, W * 0.16, H * 0.55);
+  const kb = g.createLinearGradient(0, H, L.X(0.16), H * 0.55);
   kb.addColorStop(0, '#3f6e2e');
   kb.addColorStop(1, '#9cc25a');
   g.fillStyle = kb;
   g.beginPath();
   g.moveTo(-40 * u, H + 30 * u);
-  g.bezierCurveTo(W * 0.02, H * 0.78, W * 0.08, H * 0.6, W * 0.15, H * 0.52);
-  g.bezierCurveTo(W * 0.11, H * 0.66, W * 0.07, H * 0.82, W * 0.06, H + 30 * u);
+  g.bezierCurveTo(L.X(0.02), H * 0.78, L.X(0.08), H * 0.6, L.X(0.15), H * 0.52);
+  g.bezierCurveTo(L.X(0.11), H * 0.66, L.X(0.07), H * 0.82, L.X(0.06), H + 30 * u);
   g.fill();
   const blade = (x, h, lean, col) => {
     g.fillStyle = col;
@@ -510,17 +510,17 @@ function paintFront(L) {
     g.quadraticCurveTo(x + lean * 0.3 + 10 * u, H - h * 0.5, x + 14 * u, H + 20 * u);
     g.fill();
   };
-  for (let i = 0; i < 5; i++) blade(W * 0.075 + i * 24 * u, (150 + (i % 3) * 60) * u, (i - 1) * 24 * u, i % 2 ? '#2c6f55' : '#3a8a62');
+  for (let i = 0; i < 5; i++) blade(L.X(0.075) + i * 24 * u, (150 + (i % 3) * 60) * u, (i - 1) * 24 * u, i % 2 ? '#2c6f55' : '#3a8a62');
   // bottom-right: the shoulder of a mossy boulder, very close
-  mossyBoulder(g, W * 1.0, H + 120 * u, W * 0.12, H * 0.25, u, 41, { sprouts: false });
+  mossyBoulder(g, L.X(1.0), H + 120 * u, L.Wr * 0.12, H * 0.25, u, 41, { sprouts: false });
   // a shell and a pebble right at the lens
   g.save();
-  g.translate(W * 0.36, H + 4 * u);
+  g.translate(L.X(0.36), H + 4 * u);
   g.scale(1, 0.65);
   ball(g, 0, 0, 44 * u, '#ffffff', '#cdd5d9', '#808f97');
   g.restore();
   g.save();
-  g.translate(W * 0.64, H - 4 * u);
+  g.translate(L.X(0.64), H - 4 * u);
   g.scale(1.3, 0.8);
   const fs = g.createRadialGradient(0, 10 * u, 0, 0, 10 * u, 40 * u);
   fs.addColorStop(0, '#ffe8ef');
@@ -878,6 +878,8 @@ export function createAquariumDesk(opts = {}) {
   const rings = []; // sand rings where he lands
   const prints = [];
   let anemR = 0;
+  let anemPoke = 0; // you poked the anemone: it pulls in, then blooms back
+  const clown = { a: 0, r: 1, hide: 0, sp: { body: '#ff8a2a', belly: '#ffc28a', fin: '#ff6a10', stripes: '#ffffff', len: 30 }, s: 1, flip: 1, wag: 9, ph: 1.3, flee: 0, vy: 0, x: 0, y: 0 };
   const plank = [];
   const sparks = [];
   let coralR = 0;
@@ -926,10 +928,10 @@ export function createAquariumDesk(opts = {}) {
     const fryA = Math.min(1, S.spring * 1.4 + S.summer * 0.4) * calm * (1 - o.dark * 0.6);
     if (fryA > 0.03) {
       fry.ph += dt;
-      if (!fry.x) fry.x = W * 0.3;
+      if (!fry.x) fry.x = L.X(0.3);
       fry.x += fry.dir * 70 * u * dt;
-      if (fry.x > W * 0.85) fry.dir = -1;
-      if (fry.x < W * 0.12) fry.dir = 1;
+      if (fry.x > L.X(0.85)) fry.dir = -1;
+      if (fry.x < L.X(0.12)) fry.dir = 1;
       fry.y = H * 0.38 + Math.sin(fry.ph * 0.4) * H * 0.08;
       for (let i = 0; i < fry.n; i++) {
         const a = i * 2.39996;
@@ -987,7 +989,7 @@ export function createAquariumDesk(opts = {}) {
     // (painted lazily the first time it's needed: it's a per-pixel job)
     cache.midCap = null;
     cache.frontCap = null;
-    shoal.x = W * 0.6;
+    shoal.x = L.X(0.6);
     live = document.createElement('canvas');
     live.width = Math.ceil(W / 4);
     live.height = Math.ceil(H / 4);
@@ -1007,7 +1009,7 @@ export function createAquariumDesk(opts = {}) {
       { body: '#ff8a3c', belly: '#ffd2a8', fin: '#ff6a1c', stripes: '#ffffff', len: 46 },
     ];
     for (let i = 0; i < 5; i++) {
-      const f = { far: i >= 2, sp: sp[i % 3], s: i >= 2 ? between(0.8, 1.0) : between(1.5, 1.9), x: between(W * 0.2, W * 0.8), vx: between(30, 50) * u * (i % 2 ? 1 : -1), vy: 0, ph: R0() * TAU, wag: 6, flee: 0 };
+      const f = { far: i >= 2, sp: sp[i % 3], s: i >= 2 ? between(0.8, 1.0) : between(1.5, 1.9), x: between(L.X(0.2), L.X(0.8)), vx: between(30, 50) * u * (i % 2 ? 1 : -1), vy: 0, ph: R0() * TAU, wag: 6, flee: 0 };
       f.base = i >= 2 ? between(H * 0.25, H * 0.55) : between(H * 0.18, H * 0.4);
       f.y = f.base;
       f.cruise = Math.abs(f.vx);
@@ -1032,12 +1034,16 @@ export function createAquariumDesk(opts = {}) {
       const groundAt = compact
         ? (x) => H * 0.8 - Math.sin(clamp(x / W) * Math.PI) * H * 0.04 + Math.sin(x / W * 7) * 4 * u
         : (x) => H * 0.82 - Math.sin(clamp(x / W) * Math.PI) * H * 0.06 + Math.sin(x / W * 9) * 6 * u;
-      const pipeX = compact ? W + 260 * u : W * 0.86;
+      // Wide screens get more reef, not a stretched one: the framing at each edge keeps its
+      // 16:9 size and place, and the middle of the reef spreads out across the extra width
+      const Wr = Math.min(W, (H * 16) / 9);
+      const X = (f) => (f <= 0.25 ? f * Wr : f >= 0.8 ? W - (1 - f) * Wr : 0.25 * Wr + ((f - 0.25) / 0.55) * (W - 0.45 * Wr));
+      const pipeX = compact ? W + 260 * u : X(0.86);
       const elbowY = groundAt(pipeX) - 190 * u;
       const mouth = { x: pipeX - 200 * u, y: elbowY };
-      const spot = (fx) => ({ x: W * fx, y: groundAt(W * fx) + 10 * u });
+      const spot = (fx) => ({ x: X(fx), y: groundAt(X(fx)) + 10 * u });
       const out = {
-        u, W, H, dpr, groundAt, pipeX, elbowY, mouth, compact,
+        u, W, H, dpr, groundAt, pipeX, elbowY, mouth, compact, X, Wr,
         ground: groundAt(W * 0.5),
         floorY: H * 0.74,
         surfaceY: H * 0.02,
@@ -1075,6 +1081,11 @@ export function createAquariumDesk(opts = {}) {
      * Light sources that should light Drip: [{x, y, col:'r,g,b', a, range}]. The desk paints
      * each as a glow on his facing side.
      */
+    /** Testing: make something show up now (turtle, a floater...). */
+    spawn(what, L) {
+      if (life.spawn && life.spawn(what, L)) return;
+      if (play && play.spawn) play.spawn(what, L);
+    },
     /** The mouse over the water: fish get curious about it. */
     cursor: null,
     /**
@@ -1089,6 +1100,16 @@ export function createAquariumDesk(opts = {}) {
         if (clamYawn > -0.1) clamYawn = -0.01;
         for (let k = 0; k < 14; k++) clamBubbles.push({ x: b.x + (Math.random() - 0.5) * 120 * u, y: b.y - 24 * u, r: (2 + Math.random() * 5) * u, v: (50 + Math.random() * 60) * u, ph: Math.random() * TAU });
         return 'clam';
+      }
+      // the pipe: knock on it (the desk calls him down it)
+      const onPipe = (Math.abs(x - L.pipeX) < 46 * u && y < L.elbowY + 50 * u) || (x > L.mouth.x - 20 * u && x < L.pipeX && Math.abs(y - L.elbowY) < 50 * u);
+      if (onPipe) {
+        world.burst(L);
+        return 'pipe';
+      }
+      if (Math.abs(x - L.X(0.2)) < 70 * u && y > L.groundAt(L.X(0.2)) - 110 * u && y < L.groundAt(L.X(0.2)) + 20 * u) {
+        anemPoke = 1.6;
+        return 'anemone';
       }
       if (life.touch && life.touch(x, y, L)) return 'life';
       const pt = play && play.touch(x, y, L);
@@ -1254,7 +1275,7 @@ export function createAquariumDesk(opts = {}) {
       sets.sky(g, L, t, o);
       // a soft beam falling on Drip's spot
       if (day > 0.05) {
-        const bx = W * 0.48;
+        const bx = L.X(0.48);
         const bw = 260 * u;
         const pulse = 0.85 + Math.sin(t * 0.5) * 0.15;
         const bg2 = g.createLinearGradient(0, 0, 0, H * 0.8);
@@ -1284,8 +1305,8 @@ export function createAquariumDesk(opts = {}) {
       const leafCol = rgb(mix(seasonTint(mix(hex('#45b585'), hex('#3a9ec4'), 0.35), S), hex('#14504c'), o.dark * 0.7));
       // a shoal far away, turning slowly, and now and then a manta gliding past
       shoal.x += shoal.dir * 18 * u * dt;
-      if (shoal.x > W * 0.75) shoal.dir = -1;
-      if (shoal.x < W * 0.3) shoal.dir = 1;
+      if (shoal.x > L.X(0.75)) shoal.dir = -1;
+      if (shoal.x < L.X(0.3)) shoal.dir = 1;
       lg2.fillStyle = rgb(mix(hex('#2a78a8'), hex('#0a2244'), o.dark), 0.7);
       for (let k = 0; k < 40; k++) {
         const a = k * 2.39996;
@@ -1406,7 +1427,7 @@ export function createAquariumDesk(opts = {}) {
         const leafHi = nk(SK[2]);
         const bulb = nk(SK[3]);
         [[0.075, 0.78], [0.115, 0.62], [0.29, 0.5], [0.705, 0.56], [0.915, 0.74], [0.955, 0.6]].forEach(([fx, fh], i) => {
-          const kx = W * fx;
+          const kx = L.X(fx);
           const d = (kx - dripX) / (220 * u);
           const push = Math.abs(d) < 3 ? Math.sign(d || 1) * Math.exp(-d * d * 0.3) * (drip && drip.moving ? 1 : 0.5) : 0;
           // tall kelp is slow and heavy: it gives to the water and swings back past upright
@@ -1533,16 +1554,16 @@ export function createAquariumDesk(opts = {}) {
           g.fill();
         }
       };
-      tuft(W * 0.155, 130 * u, 7, ['#8ee89a', '#2e8f58'], 0);
-      tuft(W * 0.245, 85 * u, 5, ['#9ff0d0', '#2f8f78'], 2);
-      tuft(W * 0.725, 110 * u, 6, ['#8ee89a', '#2e8f58'], 4);
+      tuft(L.X(0.155), 130 * u, 7, ['#8ee89a', '#2e8f58'], 0);
+      tuft(L.X(0.245), 85 * u, 5, ['#9ff0d0', '#2f8f78'], 2);
+      tuft(L.X(0.725), 110 * u, 6, ['#8ee89a', '#2e8f58'], 4);
       // low tufts scattered along Drip's path, so the ground stirs as he passes
-      tuft(W * 0.315, 60 * u, 4, ['#a6f0b0', '#3a9a64'], 1);
-      tuft(W * 0.395, 48 * u, 3, ['#9ff0d0', '#2f8f78'], 3);
-      tuft(W * 0.455, 70 * u, 5, ['#a6f0b0', '#3a9a64'], 5);
-      tuft(W * 0.525, 52 * u, 4, ['#8ee89a', '#2e8f58'], 6);
-      tuft(W * 0.6, 66 * u, 4, ['#9ff0d0', '#2f8f78'], 7);
-      tuft(W * 0.665, 46 * u, 3, ['#a6f0b0', '#3a9a64'], 8);
+      tuft(L.X(0.315), 60 * u, 4, ['#a6f0b0', '#3a9a64'], 1);
+      tuft(L.X(0.395), 48 * u, 3, ['#9ff0d0', '#2f8f78'], 3);
+      tuft(L.X(0.455), 70 * u, 5, ['#a6f0b0', '#3a9a64'], 5);
+      tuft(L.X(0.525), 52 * u, 4, ['#8ee89a', '#2e8f58'], 6);
+      tuft(L.X(0.6), 66 * u, 4, ['#9ff0d0', '#2f8f78'], 7);
+      tuft(L.X(0.665), 46 * u, 3, ['#a6f0b0', '#3a9a64'], 8);
       // his clam bed: the lid breathes a little while he sleeps in it
       {
         const b = L.spots.bed;
@@ -1582,10 +1603,11 @@ export function createAquariumDesk(opts = {}) {
       }
       // a pink anemone and a purple soft coral: they pull in when Drip bounds past, and glow at night
       const nearDrip = (x, r) => drip && drip.visible && Math.abs(drip.x - x) < r * u;
-      anemR += (((nearDrip(W * 0.2, 230) && drip.moving) || Math.abs(curAt(W * 0.2)) > 0.35 ? 1 : 0) - anemR) * Math.min(1, dt * (anemR < 0.5 ? 6 : 0.8));
-      coralR += (((nearDrip(W * 0.77, 230) && drip.moving) || Math.abs(curAt(W * 0.77)) > 0.35 ? 1 : 0) - coralR) * Math.min(1, dt * (coralR < 0.5 ? 6 : 0.7));
+      anemPoke = Math.max(0, anemPoke - dt);
+      anemR += (((nearDrip(L.X(0.2), 230) && drip.moving) || Math.abs(curAt(L.X(0.2))) > 0.35 || anemPoke > 0 ? 1 : 0) - anemR) * Math.min(1, dt * (anemR < 0.5 ? 6 : 0.8));
+      coralR += (((nearDrip(L.X(0.77), 230) && drip.moving) || Math.abs(curAt(L.X(0.77))) > 0.35 ? 1 : 0) - coralR) * Math.min(1, dt * (coralR < 0.5 ? 6 : 0.7));
       {
-        const ax = W * 0.2;
+        const ax = L.X(0.2);
         const ay = gy(ax) + 8 * u;
         // stalk
         const sg2 = g.createLinearGradient(ax - 22 * u, 0, ax + 22 * u, 0);
@@ -1609,7 +1631,7 @@ export function createAquariumDesk(opts = {}) {
             if (!back && pass === 0) continue;
             const base = -Math.PI / 2 + (f - 0.5) * 2.4;
             const len = (52 + (k % 3) * 10) * u * open;
-            const sway = Math.sin(t * 1.3 + k * 0.6) * 0.25 + (W * 0.5 - ax > 0 ? 0.1 : -0.1);
+            const sway = Math.sin(t * 1.3 + k * 0.6) * 0.25 + (L.X(0.5) - ax > 0 ? 0.1 : -0.1);
             const bx = ax + (f - 0.5) * 44 * u;
             const by = ay - 46 * u;
             const a1 = base + sway * 0.6;
@@ -1632,8 +1654,28 @@ export function createAquariumDesk(opts = {}) {
           }
         }
       }
+      // its clownfish: loops round the tentacles, ducks inside when it's startled
+      {
+        const ax = L.X(0.2);
+        const ay = gy(ax) - 52 * u;
+        clown.hide += ((anemR > 0.5 ? 1 : 0) - clown.hide) * Math.min(1, dt * 4);
+        clown.a += dt * (0.9 + Math.sin(t * 0.4) * 0.3);
+        const rr = (60 - 40 * clown.hide) * u;
+        const nx = ax + Math.cos(clown.a) * rr;
+        const ny = ay + Math.sin(clown.a * 2) * 14 * u - 18 * u * (1 - clown.hide);
+        clown.flip = Math.sign(-Math.sin(clown.a)) || 1;
+        clown.vy = (ny - clown.y) / Math.max(dt, 1e-3);
+        clown.x = nx;
+        clown.y = ny;
+        if (clown.hide < 0.9 && o.dark < 0.7) {
+          g.save();
+          g.globalAlpha = 1 - clown.hide;
+          drawFish(g, clown, t, u, 0);
+          g.restore();
+        }
+      }
       if (!L.compact) {
-        const cx = W * 0.77;
+        const cx = L.X(0.77);
         const cy = gy(cx) + 8 * u;
         const r2 = rng(77);
         const tips = [];
@@ -1702,7 +1744,7 @@ export function createAquariumDesk(opts = {}) {
       }
       // a starfish
       g.save();
-      g.translate(W * 0.36, gy(W * 0.36) + 46 * u);
+      g.translate(L.X(0.36), gy(L.X(0.36)) + 46 * u);
       g.scale(1, 0.55);
       g.rotate(0.3);
       g.fillStyle = '#ff9a6b';
@@ -1719,12 +1761,15 @@ export function createAquariumDesk(opts = {}) {
       life.step(dt, t, L, drip, o);
       if (play) {
         play.step(dt, t, L, drip);
-        play.inWreck(!!(drip && drip.inside));
+        play.inWreck(!!(drip && drip.inside), world.visiting);
         play.drawFloor(g, t, L);
       }
       life.drawFloor(g, t, L);
       life.drawMid(g, t, L, o);
-      if (play) play.drawMid(g, t, L);
+      if (play) {
+        play.drawMid(g, t, L);
+        play.drawSurface(g, t, L, o);
+      }
       for (const f of fish) {
         if (f.far || f.vis < 0.02) continue;
         g.save();

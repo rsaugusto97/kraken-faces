@@ -4,7 +4,12 @@
 import { hex, mix } from '../util.js';
 
 const PEAKS = { winter: 15, spring: 105, summer: 196, autumn: 288 }; // day of the year
-const pinned = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('season') : null;
+let pinned = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('season') : null;
+
+/** Pin a season (testing), or null to follow the calendar again. */
+export function pinSeason(s) {
+  pinned = s || null;
+}
 
 /** Weights for each season, summing to 1. */
 export function seasonWeights(date = new Date()) {

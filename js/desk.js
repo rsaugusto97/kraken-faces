@@ -115,7 +115,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       wander.spot = null;
       wander.at = t + (env.doing ? 40 : 18) + Math.random() * 30;
     } else if (!wander.spot && canWander && t > wander.at) {
-      const PLAY = ['chest', 'vent', 'castle', 'wreck'];
+      const PLAY = ['chest', 'vent', 'castle', 'wreck', 'cave', 'arch'];
       const far = (k) => Math.abs(L.spots[k].x - walker.D.x) > 150 * L.u;
       const opts = Object.keys(L.spots).filter((k) => /^w\d$/.test(k) && far(k));
       // the places to play come up more often than just a look around
@@ -137,10 +137,12 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       const what = wander.spot;
       if (pg && what === 'vent') {
         if (walker.ride()) pet.say(['Wheee!', 'Bubble ride!', 'Up I go!'][Math.floor(Math.random() * 3)], 2.4);
-      } else if (pg && what === 'wreck') {
-        const door = pg.wreckDoor(L);
-        if (door) walker.visit(door, 5 + Math.random() * 5);
-        pg.play('wreck', L);
+      } else if (pg && (what === 'wreck' || what === 'cave' || what === 'arch')) {
+        const door = what === 'wreck' ? pg.wreckDoor(L) : what === 'cave' ? pg.caveDoor(L) : pg.archDoor(L);
+        world.visiting = what;
+        if (door) walker.visit(door, what === 'arch' ? 0.2 : 5 + Math.random() * 5);
+        pg.play(what, L);
+        if (what === 'cave' && Math.random() < 0.5) pet.say(['Ooh, spooky…', 'Anyone in here?', 'Exploring!'][Math.floor(Math.random() * 3)], 2.4);
       } else if (pg && (what === 'chest' || what === 'castle')) {
         const line = pg.play(what, L);
         pet.act(what === 'castle' ? 'dance' : 'look');
@@ -412,6 +414,15 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
     }
     const w = worldOf(getSettings().pet.world);
     const what = w.touch ? w.touch(x, y, L) : null;
+    if (what === 'pipe') {
+      // the pipe is his doorbell: knock and he comes down it
+      if (brain.where !== 'desk' || !walker.here) brain.command('call');
+      else {
+        pet.act('wave');
+        pet.say(['I’m right here!', 'Hi! I’m home', 'Knock knock!'][Math.floor(Math.random() * 3)], 2.2);
+      }
+      return;
+    }
     if (what) {
       // he looks over at what you touched
       Object.assign(look, { x, y, until: t + 1.6 });
@@ -506,5 +517,18 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       frame(fakeNow);
     }
   };
-  return { brain, advance, pet, pointer, wander, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
+  /** Test panel actions: make him (or his world) do something now. */
+  const test = (what) => {
+    const L0 = L;
+    if (what === 'desk') brain.command('call');
+    else if (what === 'cooler') brain.command('home');
+    else if (what === 'water') brain.command('water');
+    else if (['wave', 'dance', 'flinch', 'surprise', 'yawn', 'shiver', 'look', 'wink'].includes(what)) pet.act(what);
+    else if (['chest', 'vent', 'castle', 'wreck', 'cave', 'arch'].includes(what) || /^w\d$/.test(what)) Object.assign(wander, { spot: what, played: false, until: t + 25 });
+    else if (L0) {
+      const w = worldOf(getSettings().pet.world);
+      if (w.spawn) w.spawn(what, L0);
+    }
+  };
+  return { brain, advance, pet, pointer, wander, test, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
 }

@@ -284,6 +284,8 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
       let want;
       if (!brain.coolerOn) want = 'desk';
       else if (summon) want = summon.to;
+      // you're looking at the desktop: he stays (or comes) to keep you company there
+      else if (s && s.desktop) want = 'desk';
       else if (pet.home === 'desk') want = busy ? 'cooler' : 'desk';
       else if (busy) want = 'cooler';
       else if (away || (s && s.desktop) || errand) want = 'desk';
