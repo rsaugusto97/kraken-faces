@@ -28,7 +28,7 @@ const script = q.get('script') || 'idle';
 const to = q.get('to') || 'middle';
 const from = q.get('from') || 'middle';
 const DOING = { garden: 'garden', rock: 'read', bed: 'nap', middle: 'watch', board: 'watch', rug: 'watch', hatch: 'watch' };
-useFakeWeather(q.get('sky') || 'partly', Number(q.get('temp')) || (q.get('sky') === 'snow' ? -3 : 16));
+useFakeWeather(q.get('sky') || 'partly', q.has('temp') ? Number(q.get('temp')) : (q.get('sky') === 'snow' ? -3 : 16), q.has('wind') ? { wind: Number(q.get('wind')) } : {});
 const at = (q.get('at') || '12:00').split(':').map(Number);
 const base = new Date();
 base.setUTCHours(at[0], at[1], 0, 0); // London, so UTC is local time
@@ -240,7 +240,7 @@ function frame(dt) {
   const speech = { text: '', alpha: 0, headY: 0 };
   const doing = ACT ? { ...ACTS[ACT], kind: ACT, touch: 0.9, bop: ACT === 'music' || new URLSearchParams(location.search).get('music') ? 0.25 + 0.25 * Math.max(0, Math.sin(T * 7.5)) ** 8 : undefined } : null;
   if (ACT === 'music') Object.assign(doing, { prop: null, text: 'Bopping' });
-  pet.render(bg, { ...env, doing, noShadow: true, bare: true, hud: false, stay: true, indoors: false, forceMood: D.doing === 'nap' ? 'sleep' : null, speechOut: speech, lookAt });
+  pet.render(bg, { ...env, doing, noShadow: true, bare: true, hud: false, stay: true, indoors: false, underwater: true, forceMood: D.doing === 'nap' ? 'sleep' : null, speechOut: speech, lookAt });
   if (D.phase === 'pop' || D.phase === 'dive' || visible) {
     // squash and stretch: stretched in flight, squashed on landing
     let sx = 1;
@@ -292,7 +292,7 @@ function frame(dt) {
   }
   if (D.phase === 'here' && D.doing === 'read') book(g, D.x, D.y - 70 * L.u, 0.9 * L.u, T);
   world.front(g, env, L);
-  if (fx) fx.draw(canvas, { t: T, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.o.kind === 'storm' ? 1 : 0, ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
+  if (fx) fx.draw(canvas, { t: T, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.gloom ?? (L.o.kind === 'storm' ? 1 : 0), ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
 }
 
 window.__mock = {
@@ -302,6 +302,7 @@ window.__mock = {
     return { T, phase: D.phase, x: D.x };
   },
   get T() { return T; },
+  world,
 };
 
 const fontReady = Promise.race([

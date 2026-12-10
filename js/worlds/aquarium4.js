@@ -13,6 +13,7 @@ import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
 import { giantKelp } from './kelp.js';
 import { createSeaLife } from './sealife.js';
 import { createCurrent, spring } from '../motion.js';
+import { createReefWeather } from './reefweather.js';
 
 const C = {
   top: hex('#5cc8f0'), mid: hex('#1f86c6'), deep: hex('#0b3d78'),
@@ -770,6 +771,7 @@ export function createAquariumDesk(opts = {}) {
   const kelpS = []; // springs: the near kelp sways with the water Drip pushes
   const tuftS = new Map(); // springs per plant blade
   const current = createCurrent(140); // the water's sideways flow, stirred by Drip
+  const wx = createReefWeather(); // the weather above, felt from below
   const trail = []; // bubbles off Drip as he hops
   const rings = []; // sand rings where he lands
   const prints = [];
@@ -833,6 +835,7 @@ export function createAquariumDesk(opts = {}) {
   }
 
   const world = {
+    wx,
     id: 'aquarium',
     indoors: false,
     hasTube: true,
@@ -896,9 +899,13 @@ export function createAquariumDesk(opts = {}) {
           trail.push({ x: drip.x + (Math.random() - 0.5) * 50 * u, y: drip.y - (60 + Math.random() * 110) * u, r: (2 + Math.random() * 4) * u, vy: -(40 + Math.random() * 40) * u, ph: Math.random() * TAU, a: 0.75 });
         }
       }
+      // the weather up top: rain, snow, ice, wind and lightning (thunder makes him jump)
+      for (const ev of wx.step(dt, o.w, o, L, t, current)) L.events.push(ev);
+      L.gloom = wx.gloom;
+      L.wx = wx.state;
       current.step(dt);
       const curAt = (x) => current.at(x / W);
-      const grey = clamp(o.cover * 0.3 + (o.kind === 'storm' ? 0.4 : 0) + (o.kind === 'rain' ? 0.15 : 0), 0, 0.75);
+      const grey = clamp(Math.max(o.cover * 0.3 + (o.kind === 'storm' ? 0.4 : 0) + (o.kind === 'rain' ? 0.15 : 0), wx.state.grey * 0.85), 0, 0.8);
       const day = 1 - o.dark;
       // the light of the hour: rosy at dawn, golden late in the day, moonlit blue at night;
       // the sun's beams come from the left in the morning and the right in the evening
@@ -948,16 +955,17 @@ export function createAquariumDesk(opts = {}) {
         sg.addColorStop(1, 'rgba(235,255,255,0)');
         g.fillStyle = sg;
         g.fillRect(0, 0, W, sb);
+        const chopK = Math.max(0.2, wx.chop);
         g.save();
         g.globalCompositeOperation = 'lighter';
         g.lineCap = 'round';
         for (let i = 0; i < 9; i++) {
           const y0 = (4 + i * i * 2.2) * u + L.surfaceY;
           g.lineWidth = (3 - i * 0.25) * u;
-          g.strokeStyle = `rgba(255,255,255,${(0.22 - i * 0.022) * (0.3 + day * 0.7)})`;
+          g.strokeStyle = `rgba(255,255,255,${(0.22 - i * 0.022) * (0.3 + day * 0.7) * (1 - wx.state.ice)})`;
           g.beginPath();
           for (let x = 0; x <= W; x += 20 * u) {
-            const yy = y0 + Math.sin(x / (90 * u) + t * 0.8 + i * 1.7) * (2 + i) * u + Math.sin(x / (37 * u) - t * 1.3 + i) * 1.5 * u;
+            const yy = y0 + (Math.sin(x / (90 * u) + t * 0.8 * chopK + i * 1.7) * (2 + i) * u + Math.sin(x / (37 * u) - t * 1.3 * chopK + i) * 1.5 * u) * chopK;
             x ? g.lineTo(x, yy) : g.moveTo(x, yy);
           }
           g.stroke();
@@ -1365,6 +1373,9 @@ export function createAquariumDesk(opts = {}) {
         }
         if (best) L.lookAt = { x: best.x, y: best.y };
         if (life.lookAt) L.lookAt = { x: life.lookAt.x, y: life.lookAt.y };
+        // rain or snow on the surface: now and then he looks up at it
+        const sky = wx.state.rain + wx.state.snow + wx.flash * 2;
+        if (sky > 0.3 && drip && drip.visible && (wx.flash > 0.2 || (t % 11) < 2.2)) L.lookAt = { x: drip.x + 90 * u, y: L.surfaceY };
       }
       for (const ev of life.events) L.events.push(ev);
       if (drip && drip.landed) {
@@ -1456,8 +1467,8 @@ export function createAquariumDesk(opts = {}) {
         const b = bubbles[i];
         b.y -= b.v * dt;
         b.ph += dt * 3;
-        if (b.y < L.surfaceY + 4 * u) {
-          ripples.push({ x: b.x, r: 2 * u, a: 0.5 });
+        if (b.y < wx.ceil(b.x, L)) {
+          if (!wx.trap(b.x, b.r, L)) ripples.push({ x: b.x, r: 2 * u, a: 0.5 });
           bubbles.splice(i, 1);
           continue;
         }
@@ -1471,7 +1482,8 @@ export function createAquariumDesk(opts = {}) {
         g.arc(bx - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3, 0, TAU);
         g.fill();
       }
-      surface(g, L, t, o, u);
+      if (wx.state.ice < 0.9) surface(g, L, t, { ...o, chop: wx.chop }, u);
+      wx.surface(g, L, t, o);
       g.save();
       const sw = Math.sin(t * 0.6) * 0.008;
       g.transform(1, 0, sw, 1, -sw * H, 0);
@@ -1578,6 +1590,7 @@ export function createAquariumDesk(opts = {}) {
         g.fillRect(mx - 520 * u, my - 520 * u, 1040 * u, 1040 * u);
         g.restore();
       }
+      wx.grade(g, L, t, o);
       if (env.flash != null) flash = Math.max(flash, env.flash);
       if (flash > 0.02) {
         g.fillStyle = `rgba(235,240,255,${flash * 0.35})`;

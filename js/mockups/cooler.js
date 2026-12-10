@@ -13,7 +13,7 @@ import { DOING } from '../mind/react.js';
 import { clamp } from '../util.js';
 
 const q = new URLSearchParams(location.search);
-useFakeWeather(q.get('sky') || 'partly', Number(q.get('temp') || 4));
+useFakeWeather(q.get('sky') || 'partly', q.has('temp') ? Number(q.get('temp')) : 4, q.has('wind') ? { wind: Number(q.get('wind')) } : {});
 const at = (q.get('at') || '12:00').split(':').map(Number);
 const base = new Date();
 base.setUTCHours(at[0], at[1], 0, 0);
@@ -81,10 +81,10 @@ function frame(dt) {
   }
   const act = ACT ? { ...DOING[ACT], kind: ACT, touch: 0.9 } : null;
   const speech = { text: '', alpha: 0, headY: 0 };
-  pet.render(bg, { ...env, doing: act, bare: true, hud: false, stay: true, noShadow: true, indoors: false, lookAt, speechOut: speech, forceMood: doing === 'nap' ? 'sleep' : null });
+  pet.render(bg, { ...env, doing: act, bare: true, hud: false, stay: true, noShadow: true, indoors: false, underwater: true, lookAt, speechOut: speech, forceMood: doing === 'nap' ? 'sleep' : null });
   walker.draw(g, box, L, dt, { top: TOP, noShadow: doing === 'nap' });
   world.front(g, env, L);
-  if (fx) fx.draw(canvas, { t: T, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: 0, ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
+  if (fx) fx.draw(canvas, { t: T, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.gloom ?? 0, ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
 }
 
 let last = performance.now();

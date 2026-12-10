@@ -1119,7 +1119,7 @@ export default function createPet() {
       const k = 260 * L.u;
       lookAt = [clamp((L.lookAt.x - D.x) / k, -1, 1) * 11, clamp((L.lookAt.y - wenv.drip.headY) / k, -1, 1) * 7];
     }
-    self.render(bg, { ...env, away: null, bare: true, hud: false, stay: true, noShadow: true, indoors: false, lookAt, speechOut: R.speech });
+    self.render(bg, { ...env, away: null, bare: true, hud: false, stay: true, noShadow: true, indoors: false, underwater: true, lookAt, speechOut: R.speech });
     R.walker.draw(g, R.box, L, env.dt, { top: REEF_TOP, noShadow: inBed });
     R.world.front(g, wenv, L);
 
@@ -1173,7 +1173,7 @@ export default function createPet() {
         w = { ...(w || {}), temp: -1, isDay: 1 };
       }
       // Indoors (the cozy room) there's no umbrella: the rain stays on the window.
-      const raining = wd && (wd.kind === 'rain' || wd.kind === 'storm') && !env.indoors;
+      const raining = wd && (wd.kind === 'rain' || wd.kind === 'storm') && !env.indoors && !env.underwater;
       const cold = w && (wd.kind === 'snow' || w.temp <= 4);
       const sunny = w && wd.kind === 'clear' && w.temp >= 24 && w.isDay;
       // Gone through the hatch to his desktop home (only when the Drip app says so).

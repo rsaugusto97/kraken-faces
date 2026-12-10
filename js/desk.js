@@ -15,6 +15,7 @@ import { createWalker } from './worlds/walker.js';
 import { createFx } from './worlds/fx.js';
 import { createRoomDesk } from './worlds/room.js';
 import { book, noticeBoard, speechBubble, wateringCan } from './worlds/common.js';
+import { weatherPanel } from './worlds/weatherpanel.js';
 const TOP = 200; // extra space above Drip in his sprite box
 
 const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
@@ -23,7 +24,7 @@ const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
  * Start the desktop on a canvas. `getSettings` returns current settings; `applySettings`
  * is called with newer settings from the hub. `size()` returns { W, H } in CSS pixels.
  */
-export function startDesk(canvas, { hub, getSettings, applySettings, size, timeOffset = () => 0 }) {
+export function startDesk(canvas, { hub, getSettings, applySettings, size, timeOffset = () => 0, forcePeek = false }) {
   const g = canvas.getContext('2d', { alpha: false });
   const brain = createBrain(hub, { getSettings, applySettings });
   const pet = createPet();
@@ -55,6 +56,8 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
   let last = performance.now();
   let L = null;
   let lastHit = null;
+  // the weather peek: pops out when there's news, or when you ask (tray, click the board)
+  const peek = { open: 0, pinned: false, until: 0, news: 0, req: 0, board: null, rect: null };
 
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -122,6 +125,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       noShadow: true,
       lookAt,
       indoors: !!world.indoors,
+      underwater: world.id === 'aquarium',
       forceMood: doing === 'nap' ? 'sleep' : null,
       speechOut: speech,
       companion: env.companion,
@@ -167,7 +171,23 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       today: ds.state === 'during' ? `${ds.current.label}: ${fmtDuration(ds.left)} left` : ds.state === 'after' ? 'Done for today' : ds.state === 'before' ? `Starts at ${fmtMins(ds.dayStart, settings.clock24)}` : 'Day off',
       next: env.companion.next ? `${fmtMins(minsOf(env.companion.next.at), settings.clock24)}  ${env.companion.next.line.split(/[.!]/)[0]}` : '',
     };
-    noticeBoard(tg, L.board.x, L.board.y, L.board.w, env, info, world.boardStyle);
+    peek.board = noticeBoard(tg, L.board.x, L.board.y, L.board.w, env, info, world.boardStyle);
+
+    // ---- the weather peek ----
+    const news = brain.weatherNews;
+    if (news && news.at !== peek.news) {
+      peek.news = news.at;
+      peek.until = Date.now() + 25e3;
+    }
+    if (brain.peekReq !== peek.req) {
+      peek.req = brain.peekReq;
+      peek.pinned = !(peek.pinned || peek.open > 0.5);
+      if (!peek.pinned) peek.until = 0;
+    }
+    if (forcePeek) peek.pinned = true;
+    const want = peek.pinned || Date.now() < peek.until ? 1 : 0;
+    peek.open = clamp(peek.open + (want ? dt / 0.45 : -dt / 0.3), 0, 1);
+    peek.rect = weather.data ? weatherPanel(tg, L.board.x + L.board.w + 24 * L.u, L.board.y, 540 * L.u, env, weather.data, brain.tells, peek.open, tg !== g ? { img: canvas, scale: dpr } : null) : null;
 
     // ---- speech, at a readable size ----
     const headY = D.y + (speech.headY - 574) * S;
@@ -181,7 +201,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
           fx.canvas.width = canvas.width;
           fx.canvas.height = canvas.height;
         }
-        fx.draw(canvas, { t, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.o.kind === 'storm' ? 1 : 0, ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
+        fx.draw(canvas, { t, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.gloom ?? (L.o.kind === 'storm' ? 1 : 0), ...(L.light ? { sunX: L.light.sunX, moon: L.light.moon, sunCol: L.light.sunCol } : {}) });
       }
     }
   }
@@ -194,10 +214,21 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
   // Clicks reach the wallpaper only where Windows passes them on; the tray and the
   // hotkey always work. Clicking Drip logs a glass of water when one's due.
   canvas.addEventListener('click', (e) => {
-    if (!lastHit) return;
     const r = canvas.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
+    const inside = (b) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    // the board opens the weather peek; a click on the peek (or anywhere else) closes it
+    if (inside(peek.board)) {
+      peek.pinned = !(peek.pinned || peek.open > 0.5);
+      if (!peek.pinned) peek.until = 0;
+      return;
+    }
+    if (peek.open > 0.5 && !inside(peek.rect)) {
+      peek.pinned = false;
+      peek.until = 0;
+    }
+    if (!lastHit) return;
     if (Math.hypot(x - lastHit.x, y - lastHit.y) > lastHit.r) return;
     brain.command(brain.lastCare && brain.lastCare.water ? 'water' : 'poke');
   });

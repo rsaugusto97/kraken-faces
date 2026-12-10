@@ -17,6 +17,7 @@ import { fmtDuration, tempStr } from './util.js';
 import { createMind, localStore } from './mind/index.js';
 import { QUIET_KINDS } from './mind/activity.js';
 import { describe, weather } from './weather.js';
+import { weatherTells } from './weatherwise.js';
 import { nowLine } from './companion.js';
 import { servedByApp } from './hub.js';
 
@@ -85,6 +86,15 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
   let awaySince = 0;
   let wasAway = false;
   let say = null; // { id, text, where }
+  let tells = [];
+  let weatherNews = null; // { tell, at }: the peek panel pops up for a moment
+  let peekReq = 0; // bumped by the tray's "Peek at the weather"
+  let told = {};
+  try {
+    told = JSON.parse(localStorage.getItem('drip:told') || '{}') || {};
+  } catch {
+    told = {};
+  }
   let sayN = 0;
   let sendClock = 0;
   let lastCare = null;
@@ -164,6 +174,17 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
     get sys() {
       return Date.now() - sysAt < 10000 ? sys : null;
     },
+    /** What the weather means today, loudest first (weatherwise.js). */
+    get tells() {
+      return tells;
+    },
+    get weatherNews() {
+      return weatherNews;
+    },
+    /** Counts requests to toggle the weather peek (tray, hotkey). */
+    get peekReq() {
+      return peekReq;
+    },
     get say() {
       return say;
     },
@@ -197,6 +218,8 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
       } else if (what === 'snooze' || what === 'dismiss' || what === 'done') {
         // your answer to an ask (water, a break, bedtime)
         mind.answer({ snooze: 'snoozed', dismiss: 'ignored', done: 'done' }[what], Date.now());
+      } else if (what === 'weather') {
+        peekReq++;
       } else if (what === 'poke') {
         speak(['Hehe! That tickles', 'Blub!', 'Hi there!', 'Need anything?'][Math.floor(Math.random() * 4)]);
       }
@@ -211,14 +234,35 @@ export function createBrain(hub, { getSettings, applySettings } = {}) {
       const idle = s ? s.idle || 0 : 0;
       const away = s ? idle >= 180 || s.state === 'away' : false;
       mindClock += dt;
+      let thought = false;
       if (mindClock >= 1) {
         mindClock = 0;
+        thought = true;
         if (s) mind.sys(s);
         mind.step(nowMs, weatherNow(settings));
       }
       const doingKind = mind.state ? mind.state.kind : null;
       // in a call, a game or a film he keeps you company quietly on the cooler
       const busy = (s ? s.state === 'busy' || s.state === 'fullscreen' || s.state === 'presenting' : false) || QUIET_KINDS.has(doingKind);
+      // the weather's loudest news: he tells you once (again after 4 hours if it still holds)
+      if (thought) {
+        tells = weatherTells(weather.data, nowMs, settings);
+        const top = tells[0];
+        if (top && top.level >= 2 && !busy && !away && !(mind.state && mind.state.flow)) {
+          const key = `${top.id}:${top.short}`;
+          if (!told[key] || nowMs - told[key] > 4 * 3600e3) {
+            told[key] = nowMs;
+            for (const k of Object.keys(told)) if (nowMs - told[k] > 24 * 3600e3) delete told[k];
+            try {
+              localStorage.setItem('drip:told', JSON.stringify(told));
+            } catch {
+              /* ignore */
+            }
+            speak(top.line);
+            weatherNews = { tell: top, at: nowMs };
+          }
+        }
+      }
       env.app = { away, idle, busy };
       env.companion = companion.step(env);
       const c = care.step(env);
@@ -313,7 +357,9 @@ function weatherNow(settings) {
   const d = describe(w.code);
   const u = settings.units;
   let note = null;
-  if (w.temp <= -15) note = `Bundle up: ${tempStr(w.temp, u)} out there`;
+  const top = weatherTells(w, Date.now(), settings)[0];
+  if (top && top.level >= 1) note = top.line;
+  else if (w.temp <= -15) note = `Bundle up: ${tempStr(w.temp, u)} out there`;
   else if (d.kind === 'snow') note = `Snowing out! ${tempStr(w.temp, u)}. Boots and a hat`;
   else if (d.kind === 'rain' || d.kind === 'storm') note = 'Take an umbrella, it’s wet out';
   else if (w.temp >= 28) note = `Hot one: ${tempStr(w.temp, u)}. Take water`;

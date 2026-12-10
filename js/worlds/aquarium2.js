@@ -1499,7 +1499,7 @@ function drawTube(g, L, tube, flow, travel) {
 export function surface(g, L, t, o, u) {
   const { W } = L;
   const y0 = L.surfaceY;
-  const chop = 1 + (o.kind === 'storm' ? 2 : o.kind === 'rain' ? 0.8 : 0);
+  const chop = o.chop ?? 1 + (o.kind === 'storm' ? 2 : o.kind === 'rain' ? 0.8 : 0);
   const wave = (x) => y0 + Math.sin(x * 0.01 + t * 1.3) * 3 * u * chop + Math.sin(x * 0.027 - t * 1.9) * 1.5 * u * chop;
   const band = g.createLinearGradient(0, y0 - 6 * u, 0, y0 + 60 * u);
   band.addColorStop(0, `rgba(220,248,255,${0.5 - o.dark * 0.28})`);

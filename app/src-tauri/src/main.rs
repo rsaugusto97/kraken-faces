@@ -201,13 +201,14 @@ fn main() {
             let water = MenuItem::with_id(app, "water", "I drank water", true, Some("Ctrl+Alt+W"))?;
             let call = MenuItem::with_id(app, "call", "Call Drip to the desktop", true, None::<&str>)?;
             let home = MenuItem::with_id(app, "home", "Send Drip to the cooler", true, None::<&str>)?;
+            let peek = MenuItem::with_id(app, "weather", "Peek at the weather", true, None::<&str>)?;
             let wallpaper = CheckMenuItem::with_id(app, "wallpaper", "Show his world as the wallpaper", true, wallpaper_mode(&handle), None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let memory = MenuItem::with_id(app, "memory", "What Drip remembers…", true, None::<&str>)?;
             let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, handle.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Drip", true, None::<&str>)?;
             let sep = || PredefinedMenuItem::separator(app);
-            let menu = Menu::with_items(app, &[&status, &sep()?, &water, &call, &home, &sep()?, &wallpaper, &memory, &settings, &autostart, &sep()?, &quit])?;
+            let menu = Menu::with_items(app, &[&status, &sep()?, &water, &peek, &call, &home, &sep()?, &wallpaper, &memory, &settings, &autostart, &sep()?, &quit])?;
             let tray = TrayIconBuilder::with_id("drip")
                 .icon(app.default_window_icon().cloned().expect("app icon"))
                 .tooltip("Drip")
@@ -217,6 +218,7 @@ fn main() {
                     "water" => send(app, "water"),
                     "call" => send(app, "call"),
                     "home" => send(app, "home"),
+                    "weather" => send(app, "weather"),
                     "settings" => open_settings(app),
                     "memory" => open_memory(app),
                     "wallpaper" => {

@@ -1,0 +1,547 @@
+// The real weather, felt from under the water. Drip's reef sits beneath the surface, so
+// the weather shows the way it would to a diver looking up:
+//   rain    drops pock the surface: little rings, bright plunges and fizzing bubbles
+//   snow    flakes touch down on the surface and melt into soft white dots
+//   cold    the surface freezes over: a slab of ice with cracks, frost and trapped
+//           bubbles, snow lying on top as shadows, the light turning cool and dim
+//   wind    the surface chops and the water pushes the kelp along in gusts
+//   storm   dark, choppy water and lightning that flashes through it (Drip jumps)
+//   fog     a milky veil that swallows the far reef
+//   heat    warm, bright, shimmering water
+// Everything eases in and out, so a change in the forecast drifts in rather than snaps.
+
+import { TAU, clamp, rng, smoothstep } from '../util.js';
+import { describe } from '../weather.js';
+
+const R = rng(77);
+const between = (a, b) => a + R() * (b - a);
+const ease = (v, to, k, dt) => v + (to - v) * Math.min(1, dt * k);
+
+// Looking up at the surface from below, at an angle: the underside of the surface is a
+// ceiling that recedes. z = 0 is far away (high on screen), z = 1 is right overhead (low,
+// big). Matches the ripples of light the reef draws on its ceiling.
+export const ceilY = (L, z) => L.surfaceY + (4 + (z * 8) ** 2 * 2.2) * L.u;
+const sizeAt = (z) => 0.35 + z * 1.15;
+
+/** What the weather wants the water to look like, 0..1 each. */
+export function weatherTargets(w, o) {
+  const d = w ? describe(w.code) : { kind: o ? o.kind : 'partly', intensity: 0 };
+  const kind = d.kind;
+  const temp = w && w.temp != null ? w.temp : 10;
+  const feels = w && w.feels != null ? w.feels : temp;
+  const code = w ? Number(w.code) : 0;
+  const freezingRain = [56, 57, 66, 67].includes(code);
+  return {
+    rain: kind === 'rain' || kind === 'storm' ? Math.max(0.3, d.intensity || 0.5) : 0,
+    snow: kind === 'snow' ? Math.max(0.3, d.intensity || 0.5) : 0,
+    storm: kind === 'storm' ? 1 : 0,
+    fog: kind === 'fog' ? 1 : 0,
+    // a hard freeze turns the surface to ice; freezing rain glazes it
+    ice: Math.max(smoothstep(-2, -10, temp), freezingRain ? 0.7 : 0),
+    bitter: smoothstep(-15, -35, feels),
+    wind: clamp(((w && (w.gust || w.wind * 1.5)) || 10) / 85),
+    heat: smoothstep(24, 33, feels),
+    grey: clamp((w ? w.cover / 100 : 0.3) * 0.5 + (kind === 'rain' ? 0.25 : 0) + (kind === 'storm' ? 0.5 : 0) + (kind === 'fog' ? 0.3 : 0) + (kind === 'snow' ? 0.15 : 0)),
+  };
+}
+
+export function createReefWeather() {
+  const S = { rain: 0, snow: 0, storm: 0, fog: 0, ice: 0, bitter: 0, wind: 0, heat: 0, grey: 0 };
+  let primed = false;
+  const drops = []; // rain hitting the surface
+  const dots = []; // snowflakes melting on the surface
+  const plunges = []; // bubbles a raindrop drags down
+  const trapped = []; // bubbles pooled under the ice
+  const glaze = []; // freezing rain / sleet ticking on the ice
+  let drifts = []; // snow lying on the ice, seen from below as soft shadows
+  let snowLay = 0; // how much snow lies on the ice (builds while it snows)
+  let iceTex = null;
+  let iceKey = '';
+  let flash = 0;
+  let flashQ = []; // upcoming pulses of a lightning strike
+  let nextBolt = 6;
+  let thunderIn = -1;
+  let bolt = null;
+  let gustPh = 0;
+  let lastDt = 1 / 30;
+
+  // the ice ceiling's look: frost, cracks and old bubbles in perspective, painted once per size
+  function paintIce(L) {
+    const { W, u, dpr } = L;
+    const top = L.surfaceY - 8 * u;
+    const H2 = ceilY(L, 1.12) - top + 30 * u;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(W * dpr);
+    c.height = Math.ceil(H2 * dpr);
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, -0 * dpr, -top * dpr);
+    const r = rng(5);
+    const rb = (a, b) => a + r() * (b - a);
+    const Y = (z) => ceilY(L, z);
+    const edge = (x) => Y(1.04) + (Math.sin(x / (190 * u)) * 7 + Math.sin(x / (61 * u) + 1.3) * 4 + Math.sin(x / (21 * u)) * 1.6) * u;
+    // the sheet: bright frosty white far away, clearer and bluer overhead
+    const body = g.createLinearGradient(0, top, 0, Y(1.1));
+    body.addColorStop(0, 'rgba(240,250,255,0.96)');
+    body.addColorStop(0.35, 'rgba(214,238,250,0.82)');
+    body.addColorStop(0.8, 'rgba(178,222,244,0.6)');
+    body.addColorStop(1, 'rgba(160,214,240,0.5)');
+    g.fillStyle = body;
+    g.beginPath();
+    g.moveTo(0, top);
+    g.lineTo(W, top);
+    for (let x = W; x >= -8 * u; x -= 8 * u) g.lineTo(x, edge(x));
+    g.closePath();
+    g.fill();
+    g.save();
+    g.clip();
+    // frost: crystals, denser and finer in the distance
+    for (let i = 0; i < W / (2.5 * u); i++) {
+      const z = r() ** 1.6;
+      const x = rb(0, W);
+      const y = Y(z) + rb(-3, 3) * u;
+      g.fillStyle = `rgba(255,255,255,${rb(0.08, 0.3)})`;
+      g.beginPath();
+      g.ellipse(x, y, rb(1, 4) * u * sizeAt(z), rb(0.5, 1.6) * u * sizeAt(z), 0, 0, TAU);
+      g.fill();
+    }
+    // pressure ridges: soft brighter bands across the ice
+    for (let i = 0; i < 5; i++) {
+      const z = rb(0.2, 0.95);
+      g.strokeStyle = `rgba(255,255,255,${rb(0.12, 0.25)})`;
+      g.lineWidth = rb(4, 10) * u * sizeAt(z);
+      g.beginPath();
+      for (let x = 0; x <= W; x += 30 * u) (x ? g.lineTo : g.moveTo).call(g, x, Y(z + Math.sin(x / (300 * u) + i) * 0.04));
+      g.stroke();
+    }
+    // cracks: long wandering lines with branches, wider when they're overhead
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    const n = Math.max(8, Math.round(W / (110 * u)));
+    for (let i = 0; i < n; i++) {
+      let x = rb(-50, W) * 1;
+      let z = rb(0.15, 1);
+      let a = rb(-0.4, 0.4);
+      const steps = Math.floor(rb(14, 34));
+      const pts = [[x, z]];
+      const branches = [];
+      for (let k = 0; k < steps; k++) {
+        a += rb(-0.5, 0.5);
+        x += Math.cos(a) * rb(10, 26) * u;
+        z = clamp(z + Math.sin(a) * rb(0.01, 0.05), 0.05, 1.05);
+        pts.push([x, z]);
+        if (r() < 0.22) branches.push([x, z, a + (r() < 0.5 ? 1 : -1) * rb(0.7, 1.3)]);
+      }
+      const line = (list, w, col) => {
+        g.strokeStyle = col;
+        g.beginPath();
+        list.forEach(([px, pz], j) => {
+          g.lineWidth = w * sizeAt(pz);
+          (j ? g.lineTo : g.moveTo).call(g, px, Y(pz));
+        });
+        g.stroke();
+      };
+      line(pts, 4 * u, 'rgba(90,160,210,0.16)');
+      line(pts, 1.4 * u, `rgba(255,255,255,${rb(0.55, 0.9)})`);
+      for (const [bx, bz, ba] of branches) {
+        const b2 = [[bx, bz]];
+        let xx = bx;
+        let zz = bz;
+        for (let k = 0; k < 3; k++) {
+          xx += Math.cos(ba) * rb(8, 16) * u;
+          zz = clamp(zz + Math.sin(ba) * 0.03, 0.05, 1.05);
+          b2.push([xx, zz]);
+        }
+        line(b2, 1 * u, 'rgba(255,255,255,0.6)');
+      }
+    }
+    // old bubbles frozen in: flat, silvery, in little rising chains
+    for (let i = 0; i < W / (45 * u); i++) {
+      let x = rb(0, W);
+      const z = rb(0.25, 1);
+      const k = Math.floor(rb(1, 6));
+      for (let j = 0; j < k; j++) {
+        const rr = rb(2, 6) * u * sizeAt(z);
+        const y = Y(z) - j * 4 * u * sizeAt(z);
+        g.fillStyle = 'rgba(255,255,255,0.35)';
+        g.beginPath();
+        g.ellipse(x, y, rr, rr * 0.4, 0, 0, TAU);
+        g.fill();
+        g.strokeStyle = 'rgba(255,255,255,0.75)';
+        g.lineWidth = 0.8 * u;
+        g.stroke();
+        x += rb(-4, 4) * u;
+      }
+    }
+    g.restore();
+    // the thick near edge of the ice, lit from inside
+    g.strokeStyle = 'rgba(255,255,255,0.9)';
+    g.lineWidth = 2.4 * u;
+    g.beginPath();
+    for (let x = 0; x <= W; x += 8 * u) (x ? g.lineTo : g.moveTo).call(g, x, edge(x));
+    g.stroke();
+    const rim = g.createLinearGradient(0, Y(1.04) - 14 * u, 0, Y(1.04) + 10 * u);
+    rim.addColorStop(0, 'rgba(120,200,240,0)');
+    rim.addColorStop(1, 'rgba(120,200,240,0.25)');
+    g.fillStyle = rim;
+    g.fillRect(0, Y(1.04) - 14 * u, W, 24 * u);
+    return { c, top, h: H2, edge };
+  }
+
+  const api = {
+    state: S,
+    /** How choppy the surface is (1 = calm day). */
+    get chop() {
+      return (1 + S.wind * 1.6 + S.rain * 0.6 + S.storm * 1.8) * (1 - S.ice);
+    },
+    /** For the shader: how much the light is muted (clouds, rain, fog, ice). */
+    get gloom() {
+      return clamp(Math.max(S.storm, S.rain * 0.85, S.fog * 0.8, S.ice * 0.45, S.snow * 0.5, S.grey * 0.6));
+    },
+    get flash() {
+      return flash;
+    },
+    /** Where a rising bubble stops: the surface, or the underside of the ice. */
+    ceil(x, L) {
+      if (S.ice > 0.5 && iceTex) return iceTex.edge(x);
+      return L.surfaceY + 4 * L.u;
+    },
+    /** A bubble reached the surface at x: under the ice it pools instead of popping. */
+    trap(x, r, L) {
+      if (S.ice < 0.5) return false;
+      const near = trapped.find((b) => Math.abs(b.x - x) < b.r + r);
+      if (near) near.r = Math.min(34 * L.u, Math.sqrt(near.r * near.r + r * r));
+      else if (trapped.length < 60) trapped.push({ x, r, ph: R() * TAU, a: 0 });
+      return true;
+    },
+
+    /** Ease toward the weather and move everything along. Returns events: 'surprise' on thunder. */
+    step(dt, w, o, L, t, current) {
+      lastDt = dt;
+      const T = weatherTargets(w, o);
+      if (!primed) {
+        Object.assign(S, T);
+        snowLay = T.ice > 0.5 ? 0.4 + T.snow * 0.4 : 0;
+        primed = true;
+      }
+      for (const k of Object.keys(T)) S[k] = ease(S[k], T[k], k === 'ice' ? 0.15 : 0.5, dt);
+      const events = [];
+      const { W, u } = L;
+      const scale = W / (1000 * u);
+
+      // wind: gusts push the water along, top harder than bottom
+      gustPh += dt * (0.3 + S.wind * 0.6);
+      const gust = S.wind * (0.55 + 0.45 * Math.sin(gustPh) * Math.sin(gustPh * 0.37 + 1));
+      if (current && gust > 0.05) {
+        for (let k = 0; k < 3; k++) current.push(R(), gust * dt * 0.5, 0.2);
+      }
+
+      // rain on open water; sleet ticking on the ice
+      const rainRate = S.rain * 150 * scale;
+      for (let n = R() < (rainRate * dt) % 1 ? 1 : 0, k = Math.floor(rainRate * dt) + n; k > 0; k--) {
+        const x = R() * W;
+        const z = Math.sqrt(R());
+        if (S.ice > 0.5) glaze.push({ x, z, a: 1, r: between(1, 2.5) * u });
+        else {
+          drops.push({ x, z, r: between(2, 4) * u, a: 1, big: R() < 0.15 });
+          if (z > 0.55 && R() < 0.5) plunges.push({ x: x + between(-3, 3) * u, y: ceilY(L, z) + 4 * u, top: ceilY(L, z), vy: between(70, 170) * u * z, r: between(1.2, 3) * u * sizeAt(z), a: 1 });
+        }
+      }
+      // snowflakes landing
+      const snowRate = S.snow * 90 * scale;
+      for (let k = Math.floor(snowRate * dt) + (R() < (snowRate * dt) % 1 ? 1 : 0); k > 0; k--) {
+        if (S.ice > 0.5) continue;
+        const z = Math.sqrt(R());
+        dots.push({ x: R() * W, z, r: between(2.5, 6) * u * sizeAt(z), a: 0, life: 0, dur: between(1.4, 3) });
+      }
+      // snow piles up on the ice while it snows, and slowly settles/blows away otherwise
+      snowLay = clamp(snowLay + (S.ice > 0.5 ? S.snow * 0.02 - 0.002 * (1 - S.snow) : -0.05) * dt);
+      if (drifts.length === 0 || drifts.W !== W) {
+        drifts = Array.from({ length: Math.ceil(W / (60 * u)) }, () => ({ x: R() * W, z: Math.sqrt(R()), w: between(80, 260) * u, h: between(8, 22) * u, need: R() }));
+        drifts.W = W;
+      }
+
+      // lightning: a strike every so often in a storm; the thunder makes Drip jump
+      if (S.storm > 0.5) {
+        nextBolt -= dt;
+        if (nextBolt <= 0) {
+          nextBolt = between(7, 20);
+          flashQ = [0, 0.09, 0.22 + R() * 0.1].map((d, i) => ({ at: d, v: [1, 0.55, 0.8][i] }));
+          bolt = { x: between(0.15, 0.85) * W, seed: Math.floor(R() * 1e6), a: 1 };
+          thunderIn = between(0.5, 1.4);
+          if (current) current.burst(R(), 0.6, 0.3);
+        }
+      }
+      for (const f of flashQ) {
+        f.at -= dt;
+        if (f.at <= 0) flash = Math.max(flash, f.v);
+      }
+      flashQ = flashQ.filter((f) => f.at > 0);
+      flash = Math.max(0, flash - dt * 4.5);
+      if (bolt) bolt.a = Math.max(0, bolt.a - dt * 3);
+      if (thunderIn > 0) {
+        thunderIn -= dt;
+        if (thunderIn <= 0) events.push('surprise');
+      }
+      void t;
+      return events;
+    },
+
+    /** The surface from below: drawn right after the water's surface line. */
+    surface(g, L, t, o) {
+      const { W, u } = L;
+      const dark = o.dark;
+      const dt = lastDt;
+      const wave = (x, z) => Math.sin(x / (90 * u) + t * 0.8 + z * 8 * 1.7) * (2 + z * 8) * u * 0.6;
+
+      // ---- ice ----
+      if (S.ice > 0.02) {
+        const key = `${W}|${L.H}|${L.dpr}`;
+        if (key !== iceKey) {
+          iceTex = paintIce(L);
+          iceKey = key;
+        }
+        const k = smoothstep(0, 1, S.ice);
+        const { c, top, h, edge } = iceTex;
+        g.save();
+        // it freezes from far to near: the sheet creeps toward you as it sets
+        const reach = 0.25 + 0.75 * k;
+        g.beginPath();
+        g.rect(0, top, W, ceilY(L, reach * 1.12) - top + 30 * u * k);
+        g.clip();
+        g.globalAlpha = Math.min(1, k * 1.4) * (1 - dark * 0.3);
+        g.drawImage(c, 0, top, W, h);
+        g.globalAlpha = 1;
+        // snow lying on top: soft blue shadows where it blocks the light
+        if (snowLay > 0.02) {
+          g.globalCompositeOperation = 'multiply';
+          for (const d of drifts) {
+            if (d.need > snowLay) continue;
+            const a = clamp((snowLay - d.need) * 4) * 0.26 * k;
+            const yy = ceilY(L, d.z);
+            const rx = d.w * 0.5 * sizeAt(d.z);
+            const ry = d.h * sizeAt(d.z);
+            const sg = g.createRadialGradient(d.x, yy, 0, d.x, yy, rx);
+            sg.addColorStop(0, `rgba(80,110,150,${a})`);
+            sg.addColorStop(0.6, `rgba(80,110,150,${a * 0.6})`);
+            sg.addColorStop(1, 'rgba(80,110,150,0)');
+            g.fillStyle = sg;
+            g.save();
+            g.translate(d.x, yy);
+            g.scale(1, ry / rx);
+            g.translate(-d.x, -yy);
+            g.fillRect(d.x - rx, yy - rx, rx * 2, rx * 2);
+            g.restore();
+          }
+          g.globalCompositeOperation = 'source-over';
+        }
+        // a slow sheen sliding along the ice
+        g.globalCompositeOperation = 'lighter';
+        const sx = ((t * 22 * u) % (W + 800 * u)) - 400 * u;
+        const sh = g.createLinearGradient(sx - 220 * u, 0, sx + 220 * u, 0);
+        sh.addColorStop(0, 'rgba(255,255,255,0)');
+        sh.addColorStop(0.5, `rgba(255,255,255,${0.22 * (1 - dark) * k})`);
+        sh.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = sh;
+        g.fillRect(sx - 220 * u, top, 440 * u, h);
+        g.restore();
+        // light leaking through the ice in soft blue-white curtains
+        if (dark < 0.9) {
+          g.save();
+          g.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < 7; i++) {
+            const bx = ((i + 0.5) / 7) * W + Math.sin(t * 0.07 + i * 2.1) * 60 * u;
+            const bw = (50 + (i % 3) * 40) * u;
+            const y1 = ceilY(L, 1);
+            const lg = g.createLinearGradient(0, y1, 0, y1 + L.H * 0.55);
+            lg.addColorStop(0, `rgba(200,235,255,${0.08 * k * (1 - dark) * (1 - snowLay * 0.6)})`);
+            lg.addColorStop(1, 'rgba(200,235,255,0)');
+            g.fillStyle = lg;
+            g.beginPath();
+            g.moveTo(bx - bw * 0.5, y1);
+            g.lineTo(bx + bw * 0.5, y1);
+            g.lineTo(bx + bw * 1.4 + 80 * u, y1 + L.H * 0.55);
+            g.lineTo(bx - bw * 0.2 + 80 * u, y1 + L.H * 0.55);
+            g.fill();
+          }
+          g.restore();
+        }
+        // bubbles pooled under the ice: silver puddles that wobble
+        for (const b of trapped) {
+          b.a = Math.min(1, b.a + dt * 2);
+          b.ph += dt;
+          const yy = edge(b.x) + b.r * 0.3;
+          const rx = b.r * (1.6 + Math.sin(b.ph * 1.7) * 0.06);
+          g.fillStyle = `rgba(235,250,255,${0.55 * b.a * k})`;
+          g.beginPath();
+          g.ellipse(b.x, yy, rx, b.r * 0.38, 0, 0, TAU);
+          g.fill();
+          g.strokeStyle = `rgba(255,255,255,${0.85 * b.a * k})`;
+          g.lineWidth = 1.2 * u;
+          g.stroke();
+          g.fillStyle = `rgba(255,255,255,${0.8 * b.a * k})`;
+          g.beginPath();
+          g.ellipse(b.x - rx * 0.4, yy - b.r * 0.12, rx * 0.25, b.r * 0.08, 0, 0, TAU);
+          g.fill();
+        }
+        // freezing rain and sleet ticking on the ice
+        for (let i = glaze.length - 1; i >= 0; i--) {
+          const q = glaze[i];
+          q.a -= dt * 2.5;
+          if (q.a <= 0) {
+            glaze.splice(i, 1);
+            continue;
+          }
+          g.fillStyle = `rgba(255,255,255,${0.7 * q.a * k})`;
+          g.beginPath();
+          g.ellipse(q.x, ceilY(L, q.z), q.r * sizeAt(q.z) * 1.6, q.r * sizeAt(q.z) * 0.6, 0, 0, TAU);
+          g.fill();
+        }
+        if (k > 0.95) {
+          drops.length = 0;
+          dots.length = 0;
+          plunges.length = 0;
+        }
+      }
+      if (S.ice < 0.98) {
+        const open = 1 - S.ice;
+        // ---- rain: rings spreading across the ceiling, bright plunges, fizzing bubbles ----
+        g.save();
+        for (let i = drops.length - 1; i >= 0; i--) {
+          const d = drops[i];
+          d.a -= dt * 1.5;
+          d.r += dt * (d.big ? 50 : 34) * u;
+          if (d.a <= 0) {
+            drops.splice(i, 1);
+            continue;
+          }
+          const sz = sizeAt(d.z);
+          const yy = ceilY(L, d.z) + wave(d.x, d.z);
+          const a = d.a * open * (1 - dark * 0.35);
+          g.lineWidth = 1.6 * u * sz;
+          g.strokeStyle = `rgba(255,255,255,${0.7 * a})`;
+          g.beginPath();
+          g.ellipse(d.x, yy, d.r * sz, d.r * sz * (0.16 + d.z * 0.14), 0, 0, TAU);
+          g.stroke();
+          if (d.big && d.r > 10 * u) {
+            g.strokeStyle = `rgba(255,255,255,${0.35 * a})`;
+            g.beginPath();
+            g.ellipse(d.x, yy, d.r * sz * 0.55, d.r * sz * 0.55 * (0.16 + d.z * 0.14), 0, 0, TAU);
+            g.stroke();
+          }
+          if (d.a > 0.75) {
+            // the drop punching through: a bright bead just under the surface
+            g.fillStyle = `rgba(255,255,255,${(d.a - 0.75) * 3.5 * open})`;
+            g.beginPath();
+            g.ellipse(d.x, yy + 3 * u * sz, 2 * u * sz, 4.5 * u * sz, 0, 0, TAU);
+            g.fill();
+          }
+        }
+        g.lineWidth = 1.1 * u;
+        for (let i = plunges.length - 1; i >= 0; i--) {
+          const p = plunges[i];
+          p.vy -= dt * 260 * u; // dragged down, then buoyancy wins
+          p.y += p.vy * dt;
+          p.a -= dt * 0.8;
+          if (p.a <= 0 || p.y < p.top) {
+            plunges.splice(i, 1);
+            continue;
+          }
+          g.strokeStyle = `rgba(240,252,255,${0.8 * p.a * open})`;
+          g.beginPath();
+          g.arc(p.x + Math.sin(p.y * 0.2) * 1.5 * u, p.y, p.r, 0, TAU);
+          g.stroke();
+        }
+        // ---- snow: flakes touch down and melt away ----
+        for (let i = dots.length - 1; i >= 0; i--) {
+          const d = dots[i];
+          d.life += dt;
+          const p = d.life / d.dur;
+          if (p >= 1) {
+            dots.splice(i, 1);
+            continue;
+          }
+          const a = (p < 0.1 ? p / 0.1 : 1 - (p - 0.1) / 0.9) * open;
+          const yy = ceilY(L, d.z) + wave(d.x, d.z);
+          const rr = d.r * (1 - p * 0.55);
+          const sg = g.createRadialGradient(d.x, yy, 0, d.x, yy, rr * 1.8);
+          sg.addColorStop(0, `rgba(255,255,255,${0.95 * a})`);
+          sg.addColorStop(0.45, `rgba(255,255,255,${0.5 * a})`);
+          sg.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = sg;
+          g.beginPath();
+          g.ellipse(d.x, yy, rr * 1.8, rr * (0.5 + d.z * 0.5), 0, 0, TAU);
+          g.fill();
+        }
+        g.restore();
+      }
+    },
+
+    /** Over the finished scene: fog, gloom, the cold's blue, heat shimmer, lightning. */
+    grade(g, L, t, o) {
+      const { W, H, u } = L;
+      g.save();
+      // gloom under heavy cloud, rain and storms
+      const gloom = clamp(S.rain * 0.55 + S.storm * 0.4 + S.grey * 0.25 + S.snow * 0.2) * (1 - o.dark * 0.6);
+      if (gloom > 0.01) {
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = `rgba(140,160,182,${gloom * 0.6})`;
+        g.fillRect(0, 0, W, H);
+      }
+      // ice: cooler, dimmer light (a bitter day is bluer still)
+      if (S.ice > 0.02) {
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = `rgba(${Math.round(190 - S.bitter * 30)},${Math.round(212 - S.bitter * 15)},235,${0.35 * S.ice})`;
+        g.fillRect(0, 0, W, H);
+      }
+      // fog: a milky veil, thicker with distance (toward the top and the far reef)
+      if (S.fog > 0.01) {
+        g.globalCompositeOperation = 'source-over';
+        const fg = g.createLinearGradient(0, 0, 0, H);
+        const c = o.dark > 0.5 ? '70,90,120' : '200,218,228';
+        fg.addColorStop(0, `rgba(${c},${0.55 * S.fog})`);
+        fg.addColorStop(0.6, `rgba(${c},${0.3 * S.fog})`);
+        fg.addColorStop(1, `rgba(${c},${0.12 * S.fog})`);
+        g.fillStyle = fg;
+        g.fillRect(0, 0, W, H);
+      }
+      // heat: warm and bright
+      if (S.heat > 0.01) {
+        g.globalCompositeOperation = 'soft-light';
+        g.fillStyle = `rgba(255,200,120,${0.35 * S.heat * (1 - o.dark)})`;
+        g.fillRect(0, 0, W, H);
+      }
+      // lightning: the whole sea lights up, brightest at the surface, a bolt glimpsed above
+      if (flash > 0.01) {
+        g.globalCompositeOperation = 'screen';
+        const lg = g.createLinearGradient(0, 0, 0, H);
+        lg.addColorStop(0, `rgba(225,235,255,${0.85 * flash})`);
+        lg.addColorStop(0.5, `rgba(200,215,255,${0.35 * flash})`);
+        lg.addColorStop(1, `rgba(200,215,255,${0.15 * flash})`);
+        g.fillStyle = lg;
+        g.fillRect(0, 0, W, H);
+      }
+      if (bolt && bolt.a > 0.02) {
+        g.globalCompositeOperation = 'lighter';
+        const r = rng(bolt.seed);
+        g.strokeStyle = `rgba(230,240,255,${0.5 * bolt.a})`;
+        g.lineWidth = 3 * u;
+        g.shadowColor = 'rgba(180,200,255,0.9)';
+        g.shadowBlur = 18 * u;
+        g.beginPath();
+        let x = bolt.x;
+        let y = -10 * u;
+        g.moveTo(x, y);
+        // seen through the surface, smeared by the water: short and wobbly
+        while (y < L.surfaceY + 130 * u) {
+          x += (r() - 0.5) * 40 * u;
+          y += (8 + r() * 14) * u;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+        g.shadowBlur = 0;
+      }
+      g.restore();
+    },
+  };
+  return api;
+}

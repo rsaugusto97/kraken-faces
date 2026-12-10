@@ -17,20 +17,38 @@ let fake = false;
 
 /**
  * Previews and tests: pretend the weather is `kind` (clear, partly, cloudy, rain, storm,
- * snow, fog), with rain arriving in a couple of hours so the heads-ups show too.
+ * snow, fog, freezing), with rain arriving in a couple of hours so the heads-ups show too.
+ * `opts.wind` (km/h) and `opts.gust` stir the water.
  */
-export function useFakeWeather(kind, temp = 12) {
-  const code = { clear: 0, partly: 2, cloudy: 3, fog: 45, rain: 63, storm: 95, snow: 73 }[kind] ?? 2;
+export function useFakeWeather(kind, temp = 12, opts = {}) {
+  const code = { clear: 0, partly: 2, cloudy: 3, fog: 45, rain: 63, storm: 95, snow: 73, freezing: 67, drizzle: 53, heavysnow: 75 }[kind] ?? 2;
+  const wind = opts.wind ?? (kind === 'storm' ? 45 : 12);
+  const gust = opts.gust ?? wind * 1.6;
   const now = Date.now();
   const start = new Date();
   start.setHours(0, 0, 0, 0);
-  const hours = Array.from({ length: 72 }, (_, i) => {
+  const wetKind = [61, 63, 65, 53, 67, 95].includes(code);
+  const snowy = [71, 73, 75].includes(code);
+  const hours = Array.from({ length: 7 * 24 }, (_, i) => {
     const t = start.getTime() + i * 3600e3;
     const soon = t > now + 2 * 3600e3 && t < now + 5 * 3600e3;
-    return { t, temp: temp + Math.sin(((i % 24) - 9) / 24 * Math.PI * 2) * 4, code: soon && kind !== 'snow' ? 61 : code, pop: soon ? 80 : 10 };
+    const ht = temp + Math.sin(((i % 24) - 9) / 24 * Math.PI * 2) * 4 + Math.floor(i / 24) * (opts.trend || 0);
+    const c = soon && kind !== 'snow' && kind !== 'heavysnow' ? (ht > 1 ? 61 : 71) : code;
+    return {
+      t, temp: ht, feels: ht - (wind > 10 ? wind / 5 : 2), code: c, pop: soon || wetKind || snowy ? 80 : 10,
+      precip: soon || wetKind ? 1.2 : 0, snow: snowy ? 0.8 : 0, wind, gust, isDay: (i % 24) >= 8 && (i % 24) < 17 ? 1 : 0,
+    };
   });
+  const DAYC = [code, 3, 2, 71, 0, 63, 2];
+  const days = Array.from({ length: 7 }, (_, i) => ({
+    t: start.getTime() + i * 86400e3, code: i ? DAYC[i] : code, hi: temp + 4 + i * (opts.trend || 0) + (i % 3), lo: temp - 5 + i * (opts.trend || 0) - (i % 2),
+    pop: i ? [0, 20, 10, 70, 0, 80, 30][i] : wetKind || snowy ? 90 : 10, precip: i ? [0, 0, 0, 2, 0, 6, 0][i] : wetKind ? 8 : 0, snow: i === 3 ? 4 : i === 0 && snowy ? 9 : 0, gust: gust + (i % 3) * 5,
+  }));
   fake = true;
-  weather.data = { temp, feels: temp - 2, code, cover: { clear: 5, partly: 40, cloudy: 95, fog: 100, rain: 90, storm: 100, snow: 90 }[kind] ?? 40, precip: 0, wind: 12, isDay: 1, hi: temp + 4, lo: temp - 5, sunrise: null, sunset: null, hours };
+  weather.data = {
+    temp, feels: temp - (wind > 10 ? wind / 5 : 2), code, cover: { clear: 5, partly: 40, cloudy: 95, fog: 100, rain: 90, storm: 100, snow: 90, freezing: 100, drizzle: 95, heavysnow: 100 }[kind] ?? 40,
+    precip: wetKind ? 1.5 : 0, snow: snowy ? 1 : 0, wind, gust, windDir: 290, humidity: 80, isDay: 1, hi: temp + 4, lo: temp - 5, sunrise: null, sunset: null, hours, days,
+  };
   weather.fetchedAt = now;
   weather.status = 'ok';
 }
@@ -78,6 +96,22 @@ function parse(j) {
     temp: h.temperature_2m?.[i],
     code: h.weather_code?.[i],
     pop: h.precipitation_probability?.[i],
+    feels: h.apparent_temperature?.[i],
+    precip: h.precipitation?.[i] ?? 0,
+    snow: h.snowfall?.[i] ?? 0,
+    wind: h.wind_speed_10m?.[i] ?? 0,
+    gust: h.wind_gusts_10m?.[i] ?? 0,
+    isDay: h.is_day?.[i],
+  }));
+  const days = (d.time || []).map((t, i) => ({
+    t: t * 1000,
+    code: d.weather_code?.[i],
+    hi: d.temperature_2m_max?.[i],
+    lo: d.temperature_2m_min?.[i],
+    pop: d.precipitation_probability_max?.[i] ?? 0,
+    precip: d.precipitation_sum?.[i] ?? 0,
+    snow: d.snowfall_sum?.[i] ?? 0,
+    gust: d.wind_gusts_10m_max?.[i] ?? 0,
   }));
   // Today's daily entry = the last day that started before now.
   const now = Date.now();
@@ -92,12 +126,17 @@ function parse(j) {
     cover: cur.cloud_cover ?? 50,
     precip: cur.precipitation ?? 0,
     wind: cur.wind_speed_10m ?? 5,
+    gust: cur.wind_gusts_10m ?? 0,
+    windDir: cur.wind_direction_10m ?? 0,
+    humidity: cur.relative_humidity_2m ?? null,
+    snow: cur.snowfall ?? 0,
     isDay: cur.is_day,
     hi: d.temperature_2m_max?.[di],
     lo: d.temperature_2m_min?.[di],
     sunrise: d.sunrise?.[di] ? d.sunrise[di] * 1000 : null,
     sunset: d.sunset?.[di] ? d.sunset[di] * 1000 : null,
     hours,
+    days,
   };
 }
 
@@ -107,12 +146,12 @@ async function fetchNow(lat, lon, k) {
   const params = new URLSearchParams({
     latitude: lat.toFixed(4),
     longitude: lon.toFixed(4),
-    current: 'temperature_2m,apparent_temperature,weather_code,cloud_cover,precipitation,wind_speed_10m,is_day',
-    hourly: 'temperature_2m,weather_code,precipitation_probability',
-    daily: 'temperature_2m_max,temperature_2m_min,sunrise,sunset',
+    current: 'temperature_2m,apparent_temperature,weather_code,cloud_cover,precipitation,snowfall,wind_speed_10m,wind_gusts_10m,wind_direction_10m,relative_humidity_2m,is_day',
+    hourly: 'temperature_2m,apparent_temperature,weather_code,precipitation_probability,precipitation,snowfall,wind_speed_10m,wind_gusts_10m,is_day',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,wind_gusts_10m_max,sunrise,sunset',
     timezone: 'auto',
     timeformat: 'unixtime',
-    forecast_days: '3',
+    forecast_days: '7',
   });
   try {
     const r = await fetch(`${API}?${params}`);

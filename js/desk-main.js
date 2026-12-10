@@ -15,7 +15,7 @@ if (at) {
   d.setHours(+at[1], +at[2], 0, 0);
   offset = d.getTime() - Date.now();
 }
-if (q.get('sky')) useFakeWeather(q.get('sky'), Number(q.get('temp')) || (q.get('sky') === 'snow' ? -3 : 14));
+if (q.get('sky')) useFakeWeather(q.get('sky'), q.has('temp') ? Number(q.get('temp')) : q.get('sky') === 'snow' ? -3 : 14, q.has('wind') ? { wind: Number(q.get('wind')) } : {});
 
 const fontReady = Promise.race([
   Promise.all(['400 20px Nunito', '800 20px Nunito', '900 20px Nunito'].map((f) => document.fonts.load(f))).catch(() => {}),
@@ -34,4 +34,4 @@ const applySettings = (s) => {
 
 const canvas = document.getElementById('desk');
 const size = () => ({ W: window.innerWidth || 1280, H: window.innerHeight || 720, dpr: Math.min(2, window.devicePixelRatio || 1) });
-fontReady.then(() => startDesk(canvas, { hub: connectHub(), getSettings: () => settings, applySettings, size, timeOffset: () => offset }));
+fontReady.then(() => startDesk(canvas, { hub: connectHub(), getSettings: () => settings, applySettings, size, timeOffset: () => offset, forcePeek: q.get('peek') === '1' }));
