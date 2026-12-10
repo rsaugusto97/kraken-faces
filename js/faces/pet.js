@@ -1045,6 +1045,15 @@ export default function createPet() {
     say(line, secs = 5) {
       speak(line, secs);
     },
+    /** React to something in his world: 'wave', 'surprise', 'dance', 'wink', 'look'. */
+    act(name) {
+      if (action && action.name === name) return;
+      const dur = { wave: 2.6, dance: 3.6, look: 2.4, wink: 1.6, surprise: 1.1, yawn: 2.6 }[name];
+      if (!dur) return;
+      hop = null;
+      toy = null;
+      action = { name, t: 0, dur };
+    },
     render(g, env) {
       // The cozy room world: Drip at home in his room instead of his tank.
       if (!env.bare && env.settings.pet.world === 'room') {
@@ -1437,6 +1446,8 @@ export default function createPet() {
         lookT = 1.5 + Math.random() * 3;
       }
       if (act === 'look') lookTarget = [0, 2];
+      // Something in his world caught his eye (a fish swimming by, the turtle).
+      if (env.lookAt && act !== 'bubble') lookTarget = env.lookAt;
       look[0] += (lookTarget[0] + facing * 7 - look[0]) * ease(dt, 8);
       look[1] += (lookTarget[1] - look[1]) * ease(dt, 8);
 
