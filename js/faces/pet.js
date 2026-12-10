@@ -16,6 +16,10 @@ import { blockKind, isBreakLike } from '../schedule.js';
 import { describe, weather } from '../weather.js';
 import { pill } from '../ui.js';
 import { TIER_COLOR, isBedtime } from '../care.js';
+import { nextChange } from '../companion.js';
+import { createRoomCooler } from '../worlds/room.js';
+import { fmtMins } from '../util.js';
+import { miniDrip } from '../ui.js';
 
 const BODY = {
   chill: [hex('#a5f5ff'), hex('#3cc4fa'), hex('#1b66d6')],
@@ -736,6 +740,52 @@ function drawBat(g, x, y, f) {
 }
 
 /** Wellbeing meter and streak, top of the tank. */
+const TRAVEL_SECS = 1.6;
+
+/** The hatch in the floor Drip travels through. */
+function drawHatch(g, x, y, open) {
+  g.save();
+  const w = 120 * open;
+  g.fillStyle = '#3b4656';
+  g.beginPath();
+  g.ellipse(x, y + 2, w + 10, 18 * open + 4, 0, 0, TAU);
+  g.fill();
+  const hole = g.createRadialGradient(x, y + 2, 4, x, y + 2, w);
+  hole.addColorStop(0, '#02060c');
+  hole.addColorStop(1, '#0b1626');
+  g.fillStyle = hole;
+  g.beginPath();
+  g.ellipse(x, y + 2, w, 16 * open, 0, 0, TAU);
+  g.fill();
+  g.restore();
+}
+
+/** Left behind while Drip is on the desktop. */
+function drawAwayNote(g, away, t, alpha) {
+  g.save();
+  g.globalAlpha = alpha;
+  const note = away.note || 'On your desktop!';
+  const sub = away.sub || 'Back soon';
+  const w = clamp(Math.max(textWidth(g, note, 25, 900), textWidth(g, sub, 21, 700)) + 130, 340, 520);
+  const h = 150;
+  const x0 = 320 - w / 2;
+  const y0 = 250 + Math.sin(t * 1.4) * 4;
+  g.fillStyle = 'rgba(255,255,255,0.95)';
+  g.shadowColor = 'rgba(0,10,30,0.35)';
+  g.shadowBlur = 18;
+  roundRect(g, x0, y0, w, h, 26);
+  g.fill();
+  g.shadowBlur = 0;
+  miniDrip(g, x0 + 50, y0 + 62, 1.7);
+  text(g, note, x0 + 94, y0 + 56, { size: 25, weight: 900, color: INK, align: 'left' });
+  text(g, sub, x0 + 94, y0 + 88, { size: 21, weight: 700, color: '#4a5878', align: 'left' });
+  if (away.line) {
+    const lines = wrapLines(g, away.line, w - 40, 18, 800);
+    text(g, lines[0] + (lines.length > 1 ? '…' : ''), 320, y0 + 126, { size: 18, weight: 800, color: '#1b66d6' });
+  }
+  g.restore();
+}
+
 function drawHud(g, care, t, alpha) {
   const num = String(care.streak);
   const nw = textWidth(g, num, 22, 900);
@@ -812,6 +862,10 @@ export default function createPet() {
   let floatTimer = 0;
   let confettiAcc = 0;
   let toy = null; // bubble Drip chases
+  let room = null;
+  let awayP = 0; // 0 = here, 1 = gone to the desktop
+  let hatch = 0;
+  let noteA = 0;
 
   // talking: Drip pipes up now and then, and right away when something changes
   let say = null; // { text, left }
@@ -843,6 +897,7 @@ export default function createPet() {
     if (hot) return { mood: 'hot', ds };
     if (gaming) return { mood: 'gaming', ds };
     if (busy) return { mood: 'busy', ds };
+    if (env.forceMood) return { mood: env.forceMood, ds };
     if (isBedtime(env.now, cfg) && !settings._demo) return { mood: 'sleep', ds }; // the preview's Try it buttons keep him awake
     if (onBreak) return { mood: 'stretch', ds };
     if (env.care.tier === 'sad') return { mood: 'tired', ds };
@@ -856,6 +911,8 @@ export default function createPet() {
     const u = settings.units;
     if (mood === 'hot') return `Toasty! CPU ${tempStr(sys.cpuTemp, u)}${sys.gpuTemp != null ? `, GPU ${tempStr(sys.gpuTemp, u)}` : ''}`;
     if (drinking) return 'Water time! Have a sip with me';
+    const moment = env.companion && env.companion.moment;
+    if (moment) return moment.line;
     if (partying) return `New outfit unlocked: ${care.party.name}!`;
     if (relief > 0) return 'Phew, cooling down…';
     if (ds.state === 'during' && ds.nextBlock && blockKind(ds.nextBlock.label) === 'meeting' && ds.left <= ds.warn) {
@@ -886,8 +943,12 @@ export default function createPet() {
     if (w) {
       const d = describe(w.code);
       add(`${tempStr(w.temp, u)} and ${d.text.toLowerCase()} outside`, 1);
-      const rainSoon = (w.hours || []).filter((h) => h.t > Date.now()).slice(0, 3).some((h) => h.pop >= 60);
-      if (rainSoon && d.kind !== 'rain' && d.kind !== 'storm') add('Rain soon. Grab an umbrella!', 2);
+      const ch = nextChange(w, Date.now());
+      if (ch && ch.t - Date.now() < 4 * 3600e3) {
+        const at = fmtMins(new Date(ch.t).getHours() * 60, settings.clock24);
+        add(ch.wet ? `${ch.what} around ${at}. Plan ahead!` : `Should dry up around ${at}`, 1.6);
+      }
+      if (w.hi != null && now.getHours() < 12) add(`High of ${tempStr(w.hi, u)} today`, 0.6);
     }
     if (sys.ramPct != null && sys.ramPct > 0.8) add(`RAM ${pctStr(sys.ramPct)} full. So many tabs!`, 1);
     if (care.streak >= 2 && care.tier === 'happy') add(`${care.streak}-day break streak!`, 1);
@@ -914,13 +975,14 @@ export default function createPet() {
     return options.length ? options[options.length - 1][0] : '';
   }
 
+  let stay = false;
   function startAction(mood, care) {
     const calm = mood === 'chill' || mood === 'drowsy' || mood === 'tired';
     if (!calm) return;
-    let pool = ['hop', 'hop', 'wave', 'dance', 'bubble', 'look', 'wink'];
+    let pool = stay ? ['wave', 'dance', 'look', 'wink', 'wave'] : ['hop', 'hop', 'wave', 'dance', 'bubble', 'look', 'wink'];
     if (mood === 'drowsy') pool = ['yawn', 'hop', 'yawn'];
     if (mood === 'tired') pool = ['yawn'];
-    else if (care.snowing && care.snowman < 1) pool = ['build', 'build', 'build', 'hop', 'wave'];
+    else if (care.snowing && care.snowman < 1 && !stay) pool = ['build', 'build', 'build', 'hop', 'wave'];
     const name = pool[Math.floor(Math.random() * pool.length)];
     if (name === 'hop') {
       let to = xmin + Math.random() * (xmax - xmin);
@@ -979,9 +1041,19 @@ export default function createPet() {
   }
 
   return {
+    /** Say something now (the desktop uses this when you click him, or to greet you). */
+    say(line, secs = 5) {
+      speak(line, secs);
+    },
     render(g, env) {
+      // The cozy room world: Drip at home in his room instead of his tank.
+      if (!env.bare && env.settings.pet.world === 'room') {
+        (room || (room = createRoomCooler())).render(g, env);
+        env = { ...env, bare: true, indoors: true };
+      }
       const { sys, settings, dt, t, now } = env;
       const care = env.care;
+      stay = !!env.stay;
       const { mood, ds } = chooseMood(env);
       const u = settings.units;
       let w = weather.data;
@@ -990,15 +1062,19 @@ export default function createPet() {
         wd = { kind: 'snow', text: 'Snow' };
         w = { ...(w || {}), temp: -1, isDay: 1 };
       }
-      const raining = wd && (wd.kind === 'rain' || wd.kind === 'storm');
+      // Indoors (the cozy room) there's no umbrella: the rain stays on the window.
+      const raining = wd && (wd.kind === 'rain' || wd.kind === 'storm') && !env.indoors;
       const cold = w && (wd.kind === 'snow' || w.temp <= 4);
       const sunny = w && wd.kind === 'clear' && w.temp >= 24 && w.isDay;
-      const drinking = care.water && mood !== 'sleep';
+      // Gone through the hatch to his desktop home (only when the Drip app says so).
+      const visiting = !!(env.away && env.away.gone);
+      const drinking = care.water && mood !== 'sleep' && !visiting;
       const partying = !!care.party && mood !== 'sleep' && !drinking;
       const holiday = care.holiday;
       const decor = holiday && holiday.decor && holiday.decor !== 'hearts' ? holiday.decor : null;
-      xmin = raining && mood !== 'sleep' ? 330 : care.snowman > 0.02 ? 270 : XMIN;
+      xmin = raining && mood !== 'sleep' ? 330 : care.snowman > 0.02 && !env.bare ? 270 : XMIN;
       xmax = Math.max(xmin, decor ? 390 : XMAX);
+      if (env.stay) xmin = xmax = 320; // the desktop walks him around itself
       if (partying) care.partied(dt);
 
       heat += ((mood === 'hot' ? 1 : 0) - heat) * ease(dt, 1.5);
@@ -1024,7 +1100,7 @@ export default function createPet() {
       if (prevMood && mood !== prevMood && mood !== 'sleep') {
         const back = prevMood === 'gaming' || prevMood === 'busy';
         const line = {
-          gaming: 'Ooh, game time!',
+          gaming: ds.state === 'during' && blockKind(ds.current.label) === 'focus' ? `Game time? It’s ${ds.current.label} till ${fmtMins(ds.current.end, settings.clock24)}!` : 'Ooh, game time!',
           busy: 'Whoa, lots going on!',
           tired: 'I’m getting tired… break soon?',
           chill: prevMood === 'sleep' ? 'Morning! I missed you' : back ? 'Phew, all quiet again' : null,
@@ -1050,12 +1126,12 @@ export default function createPet() {
 
       // ---- idle life ----
       const calm = mood === 'chill' || mood === 'drowsy' || mood === 'tired';
-      if ((!calm || drinking || partying) && action && action.name !== 'surprise') {
+      if ((!calm || drinking || partying || visiting) && action && action.name !== 'surprise') {
         action = null;
         hop = null;
         toy = null;
       }
-      if (!action && calm && !drinking && !partying) {
+      if (!action && calm && !drinking && !partying && !visiting) {
         if (x < xmin - 5 || x > xmax + 5) {
           hopTarget = clamp(x, xmin, xmax);
           action = { name: 'hop', t: 0, dur: 99 };
@@ -1130,7 +1206,8 @@ export default function createPet() {
       }
       land = Math.max(0, land - dt * 4);
 
-      // ---- tank ----
+      // ---- tank (left out on the desktop, where Drip stands on the wallpaper) ----
+      if (!env.bare) {
       const night = now.getHours() >= 21 || now.getHours() < 7;
       let top = night ? hex('#08183a') : hex('#1170a8');
       let bot = night ? hex('#040a1a') : hex('#0a2f52');
@@ -1272,7 +1349,8 @@ export default function createPet() {
       g.scale(1.3, 1.3);
       drawSnowman(g, 0, 0, care.snowman, t);
       g.restore();
-      if (decor) {
+      }
+      if (decor && !env.stay) {
         g.save();
         g.translate(DECOR_X, 516);
         g.scale(1.15, 1.15);
@@ -1390,15 +1468,34 @@ export default function createPet() {
         armsFront = true;
       }
 
+      // Travelling: he sinks through a hatch in the floor and pops back up the same way.
+      const awayWas = awayP;
+      awayP = clamp(awayP + (visiting ? dt : -dt) / TRAVEL_SECS, 0, 1);
+      const lift = -(awayP < 1 ? awayP * awayP * (3 - 2 * awayP) : 1) * 470;
+      if (awayP > 0 && awayP < 1) {
+        hatch = Math.min(1, hatch + dt * 4);
+      } else hatch = Math.max(0, hatch - dt * 3);
+      if (awayWas >= 1 && awayP < 1) {
+        land = 1;
+        fx.push({ k: 'pop', x, y: OY - 40, a: 1, v: 0 });
+      }
+      if (hatch > 0.01) drawHatch(g, x, OY, hatch);
+      if (awayP > 0) {
+        g.save();
+        g.beginPath();
+        g.rect(-1000, -1000, 3000, 1000 + OY + 6);
+        g.clip();
+      }
+
       // shadow
-      g.fillStyle = 'rgba(0,0,0,0.35)';
+      g.fillStyle = `rgba(0,0,0,${0.35 * (1 - Math.min(1, awayP * 3))})`;
       g.beginPath();
       g.ellipse(x, OY + 4, 80 * P * sx * (1 + jumpY / 300), 14, 0, 0, TAU);
       g.fill();
 
       // ---- the pet ----
       g.save();
-      g.translate(x, OY + bob + jumpY);
+      g.translate(x, OY + bob + jumpY - lift);
       g.rotate(tilt);
       g.scale(P * sx, P * sy);
 
@@ -1678,6 +1775,8 @@ export default function createPet() {
       }
       g.restore();
 
+      if (awayP > 0) g.restore();
+
       // ---- effects ----
       const headX = x;
       const headY = OY + bob + jumpY - 250 * P * sy;
@@ -1831,7 +1930,15 @@ export default function createPet() {
         quiet -= dt;
         if (quiet <= 0) speak(pick(chatter(env, mood, ds, care)), 6);
       }
-      const msg = urgent || (say && mood !== 'sleep' ? say.text : '');
+      const msg = awayP > 0.05 ? '' : urgent || (say && mood !== 'sleep' ? say.text : '');
+      if (env.speechOut) {
+        // The desktop draws its own, bigger bubble; it just needs the words.
+        if (msg) shownMsg = msg;
+        bubbleA += ((msg ? 1 : 0) - bubbleA) * ease(dt, 6);
+        env.speechOut.text = shownMsg;
+        env.speechOut.alpha = bubbleA;
+        env.speechOut.headY = OY + bob + jumpY - 300 * P;
+      } else {
       if (msg && msg !== shownMsg) {
         shownMsg = msg;
         bubbleSide = x > 320 ? -1 : 1;
@@ -1848,9 +1955,12 @@ export default function createPet() {
         } else if (!fits) drawBubble(g, shownMsg, bubbleA, x, OY - 172 * P, 232, bubbleSide);
         else drawBubble(g, shownMsg, bubbleA, x, above, 400, 0);
       }
+      }
 
       // ---- wellbeing and streak ----
-      drawHud(g, care, t, mood === 'sleep' ? 0.55 : 1);
+      noteA += ((awayP >= 1 ? 1 : 0) - noteA) * ease(dt, 3);
+      if (noteA > 0.01 && env.away && !env.away.silent) drawAwayNote(g, env.away, t, noteA);
+      if (env.hud !== false && noteA < 0.99) drawHud(g, care, t, (mood === 'sleep' ? 0.55 : 1) * (1 - noteA));
     },
   };
 }

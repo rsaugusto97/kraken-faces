@@ -13,6 +13,27 @@ export const weather = {
 };
 
 let key = '';
+let fake = false;
+
+/**
+ * Previews and tests: pretend the weather is `kind` (clear, partly, cloudy, rain, storm,
+ * snow, fog), with rain arriving in a couple of hours so the heads-ups show too.
+ */
+export function useFakeWeather(kind, temp = 12) {
+  const code = { clear: 0, partly: 2, cloudy: 3, fog: 45, rain: 63, storm: 95, snow: 73 }[kind] ?? 2;
+  const now = Date.now();
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const hours = Array.from({ length: 72 }, (_, i) => {
+    const t = start.getTime() + i * 3600e3;
+    const soon = t > now + 2 * 3600e3 && t < now + 5 * 3600e3;
+    return { t, temp: temp + Math.sin(((i % 24) - 9) / 24 * Math.PI * 2) * 4, code: soon && kind !== 'snow' ? 61 : code, pop: soon ? 80 : 10 };
+  });
+  fake = true;
+  weather.data = { temp, feels: temp - 2, code, cover: { clear: 5, partly: 40, cloudy: 95, fog: 100, rain: 90, storm: 100, snow: 90 }[kind] ?? 40, precip: 0, wind: 12, isDay: 1, hi: temp + 4, lo: temp - 5, sunrise: null, sunset: null, hours };
+  weather.fetchedAt = now;
+  weather.status = 'ok';
+}
 let inflight = false;
 let retryAt = 0;
 let failures = 0;
@@ -118,6 +139,7 @@ async function fetchNow(lat, lon, k) {
 
 /** Cheap; call every frame. Fetches when the location changes or data is old. */
 export function tickWeather(settings) {
+  if (fake) return;
   const { lat, lon } = settings.weather;
   if (lat == null || lon == null) {
     weather.status = 'nolocation';

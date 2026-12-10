@@ -47,7 +47,7 @@ export const DEFAULTS = {
     days: [1, 2, 3, 4, 5],
     warn: 5,
   },
-  pet: { name: 'Drip', sleepFrom: '00:30', sleepTo: '07:30', hot: 80, water: 60, outfit: 'auto', birthday: '' },
+  pet: { name: 'Drip', sleepFrom: '00:30', sleepTo: '07:30', hot: 80, water: 60, outfit: 'auto', birthday: '', nudges: true, world: 'aquarium', home: 'cooler', waterGoal: 8 },
 };
 
 const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
@@ -114,6 +114,15 @@ export function loadSettings() {
   const stored = readStoredSettings();
   const pick = [fromLink, stored].filter(Boolean).sort((a, b) => b.updated - a.updated)[0];
   return pick || normalize({});
+}
+
+/** Store settings as they are (they came from elsewhere, already stamped). */
+export function storeSettings(s) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* ignore */
+  }
 }
 
 export function saveSettings(s) {

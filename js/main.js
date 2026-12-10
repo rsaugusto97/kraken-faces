@@ -2,9 +2,10 @@
 // without it, it is the settings page with a live preview.
 // ?display=1 shows the cooler view in a normal browser (add &demo=1 for fake data).
 
-import { loadSettings, onSettingsChanged, readStoredSettings } from './settings.js';
+import { loadSettings, normalize, onSettingsChanged, readStoredSettings, storeSettings } from './settings.js';
 import { hookNzxt, startDemo } from './monitor.js';
 import { createEngine } from './engine.js';
+import { connectHub } from './hub.js';
 
 // The bundled font is declared in css/style.css. Wait for it (briefly) before drawing,
 // so the canvas doesn't start with a fallback font.
@@ -45,7 +46,16 @@ if (isDisplay) {
 
   hookNzxt();
   if (!isKraken || /[?&#]demo=1/.test(href)) startDemo();
-  fontReady.then(() => createEngine(canvas, { getSettings: () => settings, kraken: isKraken }));
+  // The Drip app (if it's running) shares one Drip between the cooler and the desktop.
+  const hub = isKraken ? connectHub() : null;
+  const fromHub = (s) => {
+    const n = normalize(s);
+    if (n.updated > settings.updated) {
+      apply(n);
+      storeSettings(n);
+    }
+  };
+  fontReady.then(() => createEngine(canvas, { getSettings: () => settings, kraken: isKraken, hub, applySettings: fromHub }));
 } else {
   hookNzxt(); // harmless if CAM also feeds the settings view
   startDemo();

@@ -95,11 +95,11 @@ function demoHoliday(key, now) {
 
 // ---- saved state ----
 
-const FRESH = { v: 1, day: '', since: 0, duty: 0, red: 0, streak: 0, best: 0, good: 0, seen: 0, water: 0, snow: 0, saved: 0 };
+const FRESH = { v: 1, day: '', since: 0, duty: 0, red: 0, streak: 0, best: 0, good: 0, seen: 0, water: 0, snow: 0, saved: 0, due: false, glasses: 0 };
 
-export function readCare() {
+export function readCare(key = KEY) {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY));
+    const raw = JSON.parse(localStorage.getItem(key));
     if (!raw || typeof raw !== 'object') return null;
     const out = { ...FRESH };
     for (const k of Object.keys(FRESH)) if (typeof raw[k] === typeof FRESH[k]) out[k] = raw[k];
@@ -142,8 +142,14 @@ function watchIdle(idle) {
   setInterval(attempt, 60 * 1000);
 }
 
-export function createCare({ persist = false } = {}) {
-  const s = readCare() || { ...FRESH };
+/**
+ * persist: keep score in localStorage (the cooler on its own, or the Drip app's brain).
+ * confirm: water reminders stay up until you say you drank (the Drip app: tray, hotkey or a
+ *   click on Drip), and glasses count towards a daily goal. Otherwise they show for 90 s.
+ * key: storage key, so the app's brain doesn't share a score with the cooler page.
+ */
+export function createCare({ persist = false, confirm = false, key = KEY } = {}) {
+  const s = readCare(key) || { ...FRESH };
   let lastWall = persist && s.saved ? s.saved : Date.now(); // time the PC was off counts as a break
   let saveClock = 0;
   let waterLeft = 0;
@@ -160,7 +166,7 @@ export function createCare({ persist = false } = {}) {
     if (!persist) return;
     s.saved = Date.now();
     try {
-      localStorage.setItem(KEY, JSON.stringify(s));
+      localStorage.setItem(key, JSON.stringify(s));
     } catch {
       /* ignore */
     }
@@ -178,6 +184,7 @@ export function createCare({ persist = false } = {}) {
       }
       s.duty = 0;
       s.red = 0;
+      s.glasses = 0;
       save();
     }
     s.day = today;
@@ -205,7 +212,10 @@ export function createCare({ persist = false } = {}) {
         rollover(ymd(now));
         const ds = env.dayStatus;
         const scheduledBreak = ds.state === 'during' && isBreakLike(ds.current.label);
-        away = gapMin > 3 || sys.stale || (idle.ok ? idle.away : sys.idleSeconds > 8 * 60);
+        // The Drip app knows exactly when you last touched the keyboard or mouse.
+        const app = env.app;
+        if (app) away = gapMin > 3 || app.away;
+        else away = gapMin > 3 || sys.stale || (idle.ok ? idle.away : sys.idleSeconds > 8 * 60);
         const resting = scheduledBreak || away || isBedtime(now, pet);
         const mins = gapMin > 3 ? gapMin : dt / 60;
         if (resting) s.since = Math.max(0, s.since - mins * REFILL);
@@ -216,10 +226,13 @@ export function createCare({ persist = false } = {}) {
           s.water += mins;
         }
         const every = Number(pet.water) || 0;
-        if (every <= 0) s.water = 0;
-        else if (s.water >= every && !resting) {
+        if (every <= 0) {
           s.water = 0;
-          waterLeft = WATER_SECS;
+          s.due = false;
+        } else if (s.water >= every && !resting && !s.due) {
+          s.water = 0;
+          if (confirm) s.due = true;
+          else waterLeft = WATER_SECS;
         }
         // The snowman grows while it snows and melts once it's above freezing.
         if (snowing) s.snow = Math.min(1, s.snow + dt / (20 * 60));
@@ -248,7 +261,9 @@ export function createCare({ persist = false } = {}) {
         streak: demo === 'unlock' ? 7 : s.streak,
         best,
         outfit: party ? party.id : chooseOutfit(pet.outfit, best, !persist),
-        water: demo === 'water' || waterLeft > 0,
+        water: demo === 'water' || waterLeft > 0 || (confirm && s.due),
+        glasses: s.glasses,
+        goal: Number(pet.waterGoal) || 8,
         waterP: demo === 'water' ? ((env.t / 12) % 1) : 1 - waterLeft / WATER_SECS,
         snowing,
         snowman: demo === 'snow' ? demoSnow : demo ? 0 : s.snow,
@@ -256,6 +271,14 @@ export function createCare({ persist = false } = {}) {
         party,
         away,
         sensing: idle.ok ? 'idle' : 'cpu',
+        /** You drank some water: clears the reminder and counts a glass. */
+        drank() {
+          s.glasses += 1;
+          s.due = false;
+          s.water = 0;
+          waterLeft = 0;
+          save();
+        },
         /** Count down the unlock party while it's on screen; done once it's been seen. */
         partied(dt2) {
           if (!persist || !party) return;

@@ -627,6 +627,7 @@ export default function createPorthole() {
       }
 
       // ---------- readout ----------
+      if (env.view) return; // just the view (Drip's window in the cozy room)
       const place = (settings.weather.place || '').split(',')[0].trim().slice(0, 18);
       const head = place ? `${place}  ·  ${fmtClock(now, h24)}` : fmtClock(now, h24);
       const hw = textWidth(g, head, 22, 800) + 44;

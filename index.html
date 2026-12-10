@@ -194,8 +194,39 @@
             <span class="hint inline" id="idleOut"></span>
           </div>
 
+          <h3 class="sub">His world</h3>
+          <label class="row">
+            <span class="label">World</span>
+            <select data-bind="pet.world">
+              <option value="aquarium">Aquarium</option>
+              <option value="room">Cozy room</option>
+            </select>
+          </label>
+          <label class="row toggle"><input type="checkbox" data-bind="pet.nudges" /><span>Nudges: focus, breaks, meetings and weather heads-ups</span></label>
+
           <h3 class="sub">Try it in the preview</h3>
           <div class="chips" id="petDemos"></div>
+        </div>
+
+        <div class="card" id="appCard">
+          <h2>Drip on your desktop</h2>
+          <p class="hint" id="appNoApp">Get the <strong>Drip app</strong> for Windows and Drip lives in his world behind your desktop icons too, with the cooler and the desktop sharing one Drip. Once it's running, open its settings from the tray and point CAM at <code>http://127.0.0.1:3747/</code>.</p>
+          <div id="appYes" hidden>
+            <p class="status" id="appStatus">Connected to the Drip app.</p>
+            <label class="row">
+              <span class="label">Drip's home</span>
+              <select data-bind="pet.home">
+                <option value="cooler">The cooler (visits the desktop)</option>
+                <option value="desk">The desktop (visits the cooler)</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="label">Glasses a day</span>
+              <input type="number" min="1" max="16" data-bind="pet.waterGoal" class="num" />
+            </label>
+            <p class="hint">With the app, water reminders stay up until you say you drank: click Drip, use the tray, or press Ctrl+Alt+W.</p>
+            <p class="hint"><a href="desk.html" target="_blank" rel="noopener">Open his world in a window</a> · <a href="sim.html" target="_blank" rel="noopener">Simulator</a></p>
+          </div>
         </div>
 
         <div class="card">

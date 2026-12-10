@@ -1,0 +1,249 @@
+// Drip's brain, run by the desktop page inside the Drip app. It decides where Drip is
+// (the cooler or his desktop home), what he's up to there, and keeps score (care.js).
+// Every half second it tells the hub, so the cooler shows the same Drip.
+//
+// Life rules:
+// - No cooler (CAM isn't showing the page): he lives on the desktop.
+// - With a cooler, he keeps you company on it while you work, game or present, and goes
+//   home to the desktop when you step away (3+ min), when you show the desktop, and on
+//   little errands every 25–45 minutes. When you're back he comes to say hi.
+// - "Home" set to the desktop in settings flips it: he stays home unless you're busy in
+//   something full-screen, then he watches from the cooler.
+// - The tray (or a click on him) can call him over or send him back.
+
+import { createCare } from './care.js';
+import { createCompanion } from './companion.js';
+import { fmtDuration } from './util.js';
+
+export const ARRIVE_MS = 1900; // the trip: 1.6 s down the hatch, a moment in the pipes, then up
+const ERRAND_MIN = 25;
+const ERRAND_MAX = 45;
+const COOLER_TIMEOUT = 10000;
+const HOME_KEY = 'drip:home';
+
+/** What he does at home, by world. `spot` is where in the room it happens. */
+export const ACTIVITIES = {
+  aquarium: [
+    { id: 'garden', spot: 'garden', text: 'Watering the garden', errand: true },
+    { id: 'read', spot: 'rock', text: 'Reading on his rock' },
+    { id: 'nap', spot: 'bed', text: 'Napping in his shell', sleep: true },
+    { id: 'fish', spot: 'middle', text: 'Playing with the fish' },
+    { id: 'board', spot: 'board', text: 'Checking the notice board' },
+  ],
+  room: [
+    { id: 'garden', spot: 'plant', text: 'Watering his plant', errand: true },
+    { id: 'read', spot: 'desk', text: 'Reading at his desk' },
+    { id: 'nap', spot: 'bed', text: 'Napping', sleep: true },
+    { id: 'window', spot: 'window', text: 'Watching the weather' },
+    { id: 'dance', spot: 'rug', text: 'Dancing on the rug' },
+  ],
+};
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+export function createBrain(hub, { getSettings, applySettings } = {}) {
+  const care = createCare({ persist: true, confirm: true, key: 'drip:brain' });
+  const companion = createCompanion();
+  let home = { garden: 0.35, watered: '' };
+  try {
+    home = { ...home, ...JSON.parse(localStorage.getItem(HOME_KEY) || '{}') };
+  } catch {
+    /* ignore */
+  }
+  const saveHome = () => {
+    try {
+      localStorage.setItem(HOME_KEY, JSON.stringify(home));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  let sys = null; // from the app
+  let sysAt = 0;
+  let mon = null; // from the cooler
+  let monAt = 0;
+  let where = 'desk';
+  let trip = null; // { from, to, at }
+  let lastTrip = 0;
+  let summon = null; // { to, until }
+  let errand = null; // { until }
+  let errandAt = Date.now() + rand(ERRAND_MIN, ERRAND_MAX) * 60e3;
+  let activity = null; // { id, until }
+  let awaySince = 0;
+  let wasAway = false;
+  let say = null; // { id, text, where }
+  let sayN = 0;
+  let sendClock = 0;
+  let lastCare = null;
+  let drankFlash = 0;
+
+  const speak = (text, at = where) => {
+    say = { id: ++sayN, text, where: at };
+  };
+
+  hub.on('sys', (m) => {
+    sys = m;
+    sysAt = Date.now();
+  });
+  hub.on('mon', (m) => {
+    mon = m.sys || null;
+    monAt = Date.now();
+  });
+  hub.on('do', (m) => brain.command(m.what));
+  hub.on('settings', (m) => {
+    if (m.settings && applySettings) applySettings(m.settings);
+  });
+  hub.on('open', () => hub.send({ t: 'settings', settings: getSettings() }));
+
+  function pickActivity(world, prefer) {
+    const list = ACTIVITIES[world] || ACTIVITIES.aquarium;
+    const choice = (prefer && list.find((a) => a.id === prefer)) || list[Math.floor(Math.random() * list.length)];
+    return { ...choice, until: Date.now() + rand(50, 110) * 1000 };
+  }
+
+  function go(to, reason) {
+    if (to === where) return;
+    trip = { from: where, to, at: Date.now(), reason };
+    where = to;
+    lastTrip = Date.now();
+  }
+
+  const brain = {
+    get where() {
+      return where;
+    },
+    get trip() {
+      return trip;
+    },
+    get activity() {
+      return activity;
+    },
+    get home() {
+      return home;
+    },
+    /** Live stats from the cooler (CAM), if it's on. */
+    get mon() {
+      return Date.now() - monAt < COOLER_TIMEOUT ? mon : null;
+    },
+    get coolerOn() {
+      return Date.now() - monAt < COOLER_TIMEOUT;
+    },
+    get sys() {
+      return Date.now() - sysAt < 10000 ? sys : null;
+    },
+    get say() {
+      return say;
+    },
+    get lastCare() {
+      return lastCare;
+    },
+    get drankFlash() {
+      return drankFlash;
+    },
+    command(what) {
+      if (what === 'water') {
+        if (lastCare) lastCare.drank();
+        drankFlash = 1;
+        speak(lastCare && lastCare.glasses + 1 >= lastCare.goal ? 'Cheers! That’s your goal for today!' : 'Cheers! *gulp*');
+      } else if (what === 'call') {
+        summon = { to: 'desk', until: Date.now() + 15 * 60e3 };
+      } else if (what === 'home') {
+        summon = { to: 'cooler', until: Date.now() + 15 * 60e3 };
+      } else if (what === 'poke') {
+        speak(['Hehe! That tickles', 'Blub!', 'Hi there!', 'Need anything?'][Math.floor(Math.random() * 4)]);
+      }
+    },
+
+    /** Call once a frame with the desktop's env. Returns this frame's care and nudge. */
+    step(env) {
+      const { settings, now, dt } = env;
+      const pet = settings.pet;
+      const s = brain.sys;
+      const nowMs = Date.now();
+      const idle = s ? s.idle || 0 : 0;
+      const away = s ? idle >= 180 || s.state === 'away' : false;
+      const busy = s ? s.state === 'busy' || s.state === 'fullscreen' || s.state === 'presenting' : false;
+      env.app = { away, idle, busy };
+      env.companion = companion.step(env);
+      const c = care.step(env);
+      lastCare = c;
+      drankFlash = Math.max(0, drankFlash - dt / 2);
+
+      // ---- where should he be? ----
+      if (summon && nowMs > summon.until) summon = null;
+      if (errand && nowMs > errand.until) errand = null;
+      if (!errand && nowMs >= errandAt && !busy && !away) {
+        errand = { until: nowMs + rand(90, 150) * 1000 };
+        errandAt = nowMs + rand(ERRAND_MIN, ERRAND_MAX) * 60e3;
+        activity = pickActivity(pet.world, Math.random() < 0.6 ? 'garden' : null);
+      }
+      let want;
+      if (!brain.coolerOn) want = 'desk';
+      else if (summon) want = summon.to;
+      else if (pet.home === 'desk') want = busy ? 'cooler' : 'desk';
+      else if (busy) want = 'cooler';
+      else if (away || (s && s.desktop) || errand) want = 'desk';
+      else want = 'cooler';
+      // Don't ping-pong: at least 8 s between trips (except when you call him).
+      if (want !== where && (nowMs - lastTrip > 8000 || summon)) go(want);
+
+      // Welcome back after a proper break.
+      if (away && !wasAway) awaySince = nowMs - idle * 1000;
+      if (!away && wasAway) {
+        const mins = (nowMs - awaySince) / 60000;
+        if (mins >= 3) speak(`Welcome back! ${fmtDuration(mins)} break`, 'cooler');
+      }
+      wasAway = away;
+
+      // ---- what's he doing at home? ----
+      if (where === 'desk') {
+        if (!activity || nowMs > activity.until) activity = pickActivity(pet.world);
+        if (away && idle > 15 * 60) activity = { ...pickActivity(pet.world, 'nap'), until: nowMs + 60e3 };
+        if (activity.id === 'garden') {
+          const today = now.toDateString();
+          if (home.watered !== today) {
+            home.watered = today;
+            home.garden = Math.min(1, home.garden + 0.08);
+            saveHome();
+          }
+        }
+      }
+
+      // ---- tell everyone ----
+      sendClock += dt;
+      if (sendClock >= 0.5) {
+        sendClock = 0;
+        hub.send({
+          t: 'world',
+          where,
+          trip,
+          activity: activity && where === 'desk' ? { id: activity.id, text: activity.text } : null,
+          away,
+          care: {
+            mood: c.mood,
+            tier: c.tier,
+            since: c.since,
+            streak: c.streak,
+            best: c.best,
+            outfit: c.outfit,
+            water: c.water,
+            glasses: c.glasses,
+            goal: c.goal,
+          },
+          moment: env.companion.moment,
+          say,
+          at: nowMs,
+        });
+      }
+      return { care: c, say };
+    },
+  };
+  return brain;
+}
+
+/** How a surface sees Drip in a world snapshot: here, gone, or still in the pipes. */
+export function presence(world, surface, nowMs = Date.now()) {
+  if (!world) return { here: true };
+  const arriving = world.trip && world.trip.to === surface && nowMs < world.trip.at + ARRIVE_MS;
+  return { here: world.where === surface && !arriving };
+}

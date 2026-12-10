@@ -118,17 +118,39 @@ export function miniDrip(g, x, y, s = 1) {
   g.restore();
 }
 
-/** Reminder pill near the top of any face: Drip's head plus a short line. */
+/** Reminder pill near the top of any face: Drip's head plus a short line (two if it's long). */
 export function reminder(g, msg, t, cy = 122) {
   g.save();
-  g.font = `900 24px ${FONT}`;
-  const w = g.measureText(msg).width + 92;
-  const h = 56;
+  const MAXW = 470;
+  let size = 24;
+  let lines = [msg];
+  const widest = () => Math.max(...lines.map((l) => g.measureText(l).width));
+  g.font = `900 ${size}px ${FONT}`;
+  while (widest() + 92 > MAXW && size > 19) {
+    size -= 1;
+    g.font = `900 ${size}px ${FONT}`;
+  }
+  if (widest() + 92 > MAXW) {
+    // Split at the space nearest the middle.
+    const words = msg.split(' ');
+    let best = 1;
+    let bestD = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const d = Math.abs(words.slice(0, i).join(' ').length - msg.length / 2);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+  }
+  const w = Math.min(MAXW + 40, widest() + 92);
+  const h = lines.length > 1 ? 50 + size * 1.25 : 56;
   const x = 320 - w / 2;
   const pulse = 0.5 + 0.5 * Math.sin(t * 4);
   g.shadowColor = 'rgba(60,196,250,0.55)';
   g.shadowBlur = 16 + pulse * 14;
-  roundRect(g, x, cy - h / 2, w, h, h / 2);
+  roundRect(g, x, cy - h / 2, w, h, Math.min(h / 2, 28));
   g.fillStyle = 'rgba(8,22,48,0.92)';
   g.fill();
   g.shadowBlur = 0;
@@ -139,6 +161,7 @@ export function reminder(g, msg, t, cy = 122) {
   g.fillStyle = '#fff';
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText(msg, x + 64, cy + 1);
+  const lh = size * 1.25;
+  lines.forEach((l, i) => g.fillText(l, x + 64, cy + 1 + (i - (lines.length - 1) / 2) * lh));
   g.restore();
 }

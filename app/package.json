@@ -1,0 +1,14 @@
+{
+  "name": "drip-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Drip, a desktop companion that lives on your wallpaper and your NZXT Kraken screen",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
