@@ -108,6 +108,11 @@ export function createReefWeather() {
   let bolt = null;
   let lastStrike = 0;
   let clock = 0;
+  let iceRising = false;
+  let thawFrom = 0; // > 0 while the ice is breaking up: the ice level it started from
+  let cuts = null; // where the sheet cracks into floes
+  let aurora = 0;
+  let auroraSeen = false;
   let gustPh = 0;
   let lastDt = 1 / 30;
 
@@ -243,6 +248,9 @@ export function createReefWeather() {
     get gloom() {
       return clamp(Math.max(S.storm, S.rain * 0.85, S.fog * 0.8, S.ice * 0.45, S.snow * 0.5, S.grey * 0.6));
     },
+    get aurora() {
+      return aurora;
+    },
     get flash() {
       return flash;
     },
@@ -304,17 +312,33 @@ export function createReefWeather() {
     },
 
     /** Ease toward the weather and move everything along. Returns events: 'surprise' on thunder. */
-    step(dt, w, o, L, t, current) {
+    step(dt, w, o, L, t, current, opts = {}) {
       lastDt = dt;
+      const events = [];
       clock += dt;
       const T = weatherTargets(w, o);
       if (!primed) {
         Object.assign(S, T);
+        S.ice = 0; // the freeze plays in when you first see it: frost creeps across the surface
         snowLay = T.ice > 0.5 ? 0.4 + T.snow * 0.4 : 0;
         primed = true;
       }
-      for (const k of Object.keys(T)) S[k] = ease(S[k], T[k], k === 'ice' ? 0.15 : 0.5, dt);
-      const events = [];
+      iceRising = T.ice > S.ice + 0.01;
+      if (!thawFrom && S.ice > 0.5 && T.ice < S.ice - 0.15) {
+        thawFrom = S.ice;
+        events.push('thaw');
+      }
+      if (thawFrom && (S.ice < 0.03 || T.ice > S.ice + 0.05)) thawFrom = 0;
+      // northern lights: a clear, dark night far enough north
+      const lat = Math.abs(opts.lat ?? 0);
+      const wantAurora = lat >= 50 && o.dark > 0.85 && (w ? w.cover < 35 : false) && S.fog < 0.2 ? smoothstep(46, 56, lat) : 0;
+      aurora = ease(aurora, wantAurora, 0.25, dt);
+      if (aurora > 0.5 && !auroraSeen) {
+        auroraSeen = true;
+        events.push('aurora');
+      }
+      if (aurora < 0.1) auroraSeen = false;
+      for (const k of Object.keys(T)) S[k] = ease(S[k], T[k], k === 'ice' ? (iceRising ? 0.32 : 0.12) : 0.5, dt);
       const { W, u } = L;
       const scale = W / (1000 * u);
 
@@ -407,13 +431,87 @@ export function createReefWeather() {
         const { c, top, h, edge } = iceTex;
         g.save();
         // it freezes from far to near: the sheet creeps toward you as it sets
-        const reach = 0.25 + 0.75 * k;
+        const reach = thawFrom ? 1 : 0.25 + 0.75 * k;
         g.beginPath();
-        g.rect(0, top, W, ceilY(L, reach * 1.12) - top + 30 * u * k);
+        g.rect(0, top, W, ceilY(L, reach * 1.12) - top + 30 * u * Math.max(k, thawFrom ? 1 : 0));
         g.clip();
-        g.globalAlpha = Math.min(1, k * 1.4) * (1 - dark * 0.3);
-        g.drawImage(c, 0, top, W, h);
-        g.globalAlpha = 1;
+        if (thawFrom) {
+          // a chinook: the sheet cracks into floes that drift apart, sink a little and melt
+          const p = clamp(1 - S.ice / thawFrom);
+          if (!cuts || cuts.W !== W) {
+            const n = Math.max(4, Math.round(W / (300 * u)));
+            cuts = Array.from({ length: n + 1 }, (_, j) => {
+              const bx = (j / n) * W + (j && j < n ? between(-60, 60) * u : j ? 80 * u : -80 * u);
+              const pts = [];
+              for (let z = 0; z <= 1.2; z += 0.1) pts.push([bx + between(-26, 26) * u, ceilY(L, z) + (z > 1.1 ? 40 * u : 0)]);
+              return pts;
+            });
+            cuts.W = W;
+          }
+          const n = cuts.length - 1;
+          for (let i = 0; i < n; i++) {
+            const dx = (i - (n - 1) / 2) * p * 70 * u + Math.sin(t * 0.5 + i * 1.3) * 8 * u * p;
+            const dy = p * 14 * u + Math.sin(t * 0.8 + i) * 3 * u * p;
+            const rot = Math.sin(t * 0.4 + i * 2.1) * 0.02 * p;
+            g.save();
+            g.translate(dx, dy);
+            g.rotate(rot);
+            g.beginPath();
+            cuts[i].forEach(([x, y], j) => (j ? g.lineTo(x, y) : g.moveTo(x, y)));
+            for (let j = cuts[i + 1].length - 1; j >= 0; j--) g.lineTo(cuts[i + 1][j][0], cuts[i + 1][j][1]);
+            g.closePath();
+            g.save();
+            g.clip();
+            g.globalAlpha = Math.min(1, k * 1.6) * (1 - dark * 0.3);
+            g.drawImage(c, 0, top, W, h);
+            g.restore();
+            // the fresh broken edges glint
+            g.strokeStyle = `rgba(255,255,255,${0.7 * (1 - p)})`;
+            g.lineWidth = 2 * u;
+            g.stroke();
+            g.restore();
+          }
+          // meltwater streaming down from the floes in shimmering threads
+          if (p > 0.05 && p < 0.9) {
+            g.globalCompositeOperation = 'lighter';
+            for (let i = 0; i < 18; i++) {
+              const x = ((i * 0.618) % 1) * W + Math.sin(t * 0.3 + i) * 20 * u;
+              const y0 = ceilY(L, 1.05);
+              const len = (80 + (i % 5) * 40) * u * Math.sin(p * Math.PI);
+              const mg = g.createLinearGradient(0, y0, 0, y0 + len);
+              mg.addColorStop(0, `rgba(230,250,255,${0.35 * Math.sin(p * Math.PI)})`);
+              mg.addColorStop(1, 'rgba(230,250,255,0)');
+              g.fillStyle = mg;
+              g.fillRect(x - 1.5 * u, y0, 3 * u, len);
+            }
+            g.globalCompositeOperation = 'source-over';
+          }
+        } else {
+          g.globalAlpha = Math.min(1, k * 1.4) * (1 - dark * 0.3);
+          g.drawImage(c, 0, top, W, h);
+          g.globalAlpha = 1;
+        }
+        // freezing over: a glittering frost front creeps toward you
+        if (iceRising && k < 0.97) {
+          const fy = ceilY(L, reach * 1.12);
+          g.globalCompositeOperation = 'lighter';
+          const fg = g.createLinearGradient(0, fy - 26 * u, 0, fy + 8 * u);
+          fg.addColorStop(0, 'rgba(220,245,255,0)');
+          fg.addColorStop(0.7, `rgba(230,250,255,${0.55 * (1 - dark * 0.4)})`);
+          fg.addColorStop(1, 'rgba(230,250,255,0)');
+          g.fillStyle = fg;
+          g.fillRect(0, fy - 26 * u, W, 34 * u);
+          for (let i = 0; i < W / (26 * u); i++) {
+            const sx = ((i * 97.3) % 1) * W + ((i * 53) % W);
+            const tw = Math.max(0, Math.sin(t * 9 + i * 1.7));
+            if (tw < 0.6) continue;
+            g.fillStyle = `rgba(255,255,255,${(tw - 0.6) * 2})`;
+            g.beginPath();
+            g.arc(sx % W, fy - 4 * u + Math.sin(i) * 6 * u, (1.5 + tw * 2) * u, 0, TAU);
+            g.fill();
+          }
+          g.globalCompositeOperation = 'source-over';
+        }
         // snow lying on top: soft blue shadows where it blocks the light
         if (snowLay > 0.02) {
           g.globalCompositeOperation = 'multiply';
@@ -637,6 +735,78 @@ export function createReefWeather() {
         g.fillStyle = lg;
         g.fillRect(0, 0, W, H);
       }
+      g.restore();
+      // ---- the northern lights, rippling across the surface (and glowing through ice) ----
+      if (aurora > 0.02) {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        const yb = ceilY(L, 1.05);
+        const top = L.surfaceY + 4 * u;
+        const span = yb - top;
+        // three curtains of rays, seen through the moving surface: each ray is a soft vertical
+        // streak, green at its foot and fading to violet at its top, the whole fold swaying slowly
+        const curt = [
+          { ph: 0.0, sp: 0.11, base: 0.62, len: 0.9, a: 1.0, x0: 0.05, x1: 0.62 },
+          { ph: 2.4, sp: 0.08, base: 0.45, len: 0.7, a: 0.7, x0: 0.35, x1: 0.95 },
+          { ph: 4.1, sp: 0.14, base: 0.8, len: 0.55, a: 0.55, x0: -0.05, x1: 0.4 },
+        ];
+        for (const c of curt) {
+          const ph = t * c.sp + c.ph;
+          const step = 9 * u;
+          for (let x = c.x0 * W; x <= c.x1 * W; x += step) {
+            const fx = (x - c.x0 * W) / ((c.x1 - c.x0) * W);
+            const edge = Math.sin(Math.PI * Math.min(1, Math.max(0, fx))) ** 0.7;
+            // the fold: the foot of the curtain snakes across the ceiling
+            const foot = top + span * (c.base + 0.12 * Math.sin(x / (310 * u) + ph) + 0.05 * Math.sin(x / (88 * u) - ph * 2.3));
+            // brightness pulses along the curtain (rays brighten and fade)
+            const pulse = 0.55 + 0.45 * Math.sin(x / (41 * u) + ph * 3.1) * Math.sin(x / (157 * u) - ph * 1.3 + 1);
+            const al = aurora * c.a * edge * Math.max(0.1, pulse);
+            if (al < 0.02) continue;
+            const h = span * c.len * (0.75 + 0.25 * pulse);
+            const y0 = Math.max(top - 30 * u, foot - h);
+            const rg = g.createLinearGradient(0, y0, 0, foot + 10 * u);
+            rg.addColorStop(0, `rgba(190,90,255,0)`);
+            rg.addColorStop(0.35, `rgba(150,110,255,${0.22 * al})`);
+            rg.addColorStop(0.8, `rgba(80,255,170,${0.42 * al})`);
+            rg.addColorStop(0.93, `rgba(200,255,220,${0.55 * al})`);
+            rg.addColorStop(1, `rgba(80,255,170,0)`);
+            g.fillStyle = rg;
+            g.fillRect(x - step * 0.4, y0, step * 2.2, foot + 10 * u - y0);
+          }
+        }
+        // a soft wash so the rays read as one glow, not stripes
+        const wg = g.createLinearGradient(0, top, 0, yb + 60 * u);
+        wg.addColorStop(0, `rgba(120,120,255,${0.1 * aurora})`);
+        wg.addColorStop(0.6, `rgba(80,255,170,${0.16 * aurora})`);
+        wg.addColorStop(1, 'rgba(80,255,170,0)');
+        g.fillStyle = wg;
+        g.fillRect(0, top, W, yb + 60 * u - top);
+        // green light dancing on the sand, like caustics but slow
+        for (let i = 0; i < 7; i++) {
+          const cx = ((i * 0.17 + 0.06 + 0.04 * Math.sin(t * 0.07 + i)) % 1) * W;
+          const cy = (L.ground || L.H * 0.8) + (10 + (i % 3) * 30) * u;
+          const rr = (220 + (i % 2) * 120) * u;
+          const k = aurora * (0.12 + 0.08 * Math.sin(t * 0.4 + i * 1.7));
+          const sg = g.createRadialGradient(cx, cy, 0, cx, cy, rr);
+          sg.addColorStop(0, `rgba(80,255,170,${k})`);
+          sg.addColorStop(1, 'rgba(80,255,170,0)');
+          g.fillStyle = sg;
+          g.save();
+          g.translate(cx, cy);
+          g.scale(1, 0.3);
+          g.translate(-cx, -cy);
+          g.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
+          g.restore();
+        }
+        // a green hush falling all the way down to the sand
+        const fg = g.createLinearGradient(0, yb, 0, L.H);
+        fg.addColorStop(0, `rgba(80,255,170,${0.08 * aurora})`);
+        fg.addColorStop(1, `rgba(80,255,170,${0.03 * aurora})`);
+        g.fillStyle = fg;
+        g.fillRect(0, yb, W, L.H - yb);
+        g.restore();
+      }
+      g.save();
       g.restore();
     },
   };

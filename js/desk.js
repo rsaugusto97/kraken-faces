@@ -138,6 +138,7 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       underwater: world.id === 'aquarium',
       forceMood: doing === 'nap' ? 'sleep' : null,
       hide: cover.hide,
+      chill: world.chill || 0,
       doing: cover.inside ? null : env.doing,
       speechOut: speech,
       companion: env.companion,
@@ -276,5 +277,5 @@ export function startDesk(canvas, { hub, getSettings, applySettings, size, timeO
       frame(fakeNow);
     }
   };
-  return { brain, advance, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
+  return { brain, advance, pet, get world() { return worldOf(getSettings().pet.world); }, walker, shelter };
 }

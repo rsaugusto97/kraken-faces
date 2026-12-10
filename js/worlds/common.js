@@ -16,7 +16,7 @@ export function outside(env) {
   if (settings._demo === 'snow') Object.assign(d, { kind: 'snow', intensity: 0.7, text: 'Snow' });
   const dark = smoothstep(4, -10, sun.alt);
   const dusk = smoothstep(14, 0, sun.alt) * (1 - smoothstep(-2, -8, sun.alt));
-  return { sun, w, kind: d.kind, intensity: d.intensity || 0, text: d.text, dark, dusk, cover: w ? clamp(w.cover / 100) : 0.3 };
+  return { sun, loc, w, kind: d.kind, intensity: d.intensity || 0, text: d.text, dark, dusk, cover: w ? clamp(w.cover / 100) : 0.3 };
 }
 
 /** The real sky (the Weather face without its numbers), drawn into any rectangle. */

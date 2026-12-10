@@ -837,6 +837,7 @@ export function createAquariumDesk(opts = {}) {
   const world = {
     wx,
     wantHide: false,
+    chill: 0,
     id: 'aquarium',
     indoors: false,
     hasTube: true,
@@ -902,10 +903,11 @@ export function createAquariumDesk(opts = {}) {
       }
       // the weather up top: rain, snow, ice, wind and lightning (thunder makes him jump)
       L.dripX = drip && drip.visible ? drip.x : null;
-      for (const ev of wx.step(dt, o.w, o, L, t, current)) L.events.push(ev);
+      for (const ev of wx.step(dt, o.w, o, L, t, current, { lat: env.settings.weather.lat ?? o.loc?.lat })) L.events.push(ev);
       L.gloom = wx.gloom;
       // lightning nearby: he wants to be safe in his clam until it's been quiet a while
       world.wantHide = wx.state.storm > 0.5 && wx.sinceStrike < 18;
+      world.chill = clamp(Math.max(wx.state.ice, wx.state.bitter));
       L.wx = wx.state;
       current.step(dt);
       const curAt = (x) => current.at(x / W);
