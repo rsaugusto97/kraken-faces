@@ -297,6 +297,82 @@ export function createReefWeather() {
       pass(2.6 * u, `rgba(255,255,255,${a})`);
       g.restore();
     },
+    /**
+     * Over the finished, graded scene: the bolt's light. A wide bloom, a few wavering copies of
+     * its glow (the water bending the light, so it shimmers), a pool of light on the sand
+     * beneath it, and the white-hot core again on top so it stays crisp.
+     */
+    boltLight(g, L, t) {
+      if (!bolt || bolt.a < 0.02) return;
+      const { u, W } = L;
+      const a = bolt.a;
+      const main = bolt.lines[0].pts;
+      const trace = (pts, wob, ph) => {
+        g.beginPath();
+        pts.forEach(([x, y], i) => {
+          const dx = wob ? Math.sin(y / (38 * u) + t * 9 + ph) * wob + Math.sin(y / (13 * u) - t * 14 + ph * 2) * wob * 0.35 : 0;
+          i ? g.lineTo(x + dx, y) : g.moveTo(x + dx, y);
+        });
+        g.stroke();
+      };
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      // a broad bloom down the bolt's length
+      g.filter = `blur(${Math.round(40 * u)}px)`;
+      g.lineWidth = 150 * u;
+      g.strokeStyle = `rgba(90,140,255,${0.28 * a})`;
+      trace(main, 0, 0);
+      // refracted copies, wavering through the water
+      g.filter = `blur(${Math.round(6 * u)}px)`;
+      for (let k = 0; k < 3; k++) {
+        g.lineWidth = (10 - k * 2) * u;
+        g.strokeStyle = `rgba(160,210,255,${(0.32 - k * 0.07) * a})`;
+        trace(main, (10 + k * 9) * u, k * 2.1);
+      }
+      g.filter = 'none';
+      // light pooled on the sand beneath it, rippling
+      const gx = bolt.x;
+      const gy = (L.groundAt ? L.groundAt(gx) : L.H * 0.85) + 30 * u;
+      const pr = 360 * u;
+      const pg = g.createRadialGradient(gx, gy, 0, gx, gy, pr);
+      pg.addColorStop(0, `rgba(170,210,255,${0.4 * a})`);
+      pg.addColorStop(0.35, `rgba(120,170,255,${0.15 * a})`);
+      pg.addColorStop(1, 'rgba(120,170,255,0)');
+      g.save();
+      g.translate(gx, gy);
+      g.scale(1, 0.22);
+      g.translate(-gx, -gy);
+      g.fillStyle = pg;
+      g.fillRect(gx - pr, gy - pr, pr * 2, pr * 2);
+      g.restore();
+      // bright flickering caustic threads on the sand under the strike
+      g.strokeStyle = `rgba(200,230,255,${0.35 * a})`;
+      g.lineWidth = 2 * u;
+      for (let i = 0; i < 9; i++) {
+        const cx = gx + Math.sin(i * 2.7 + t * 6) * 180 * u;
+        const cy = gy + Math.cos(i * 1.9) * 18 * u;
+        g.beginPath();
+        g.ellipse(cx, cy, (30 + (i % 3) * 18) * u, (6 + (i % 2) * 3) * u, 0, 0, Math.PI * (1 + (i % 2)));
+        g.stroke();
+      }
+      // the core, crisp on top of everything
+      g.filter = `blur(${Math.round(3 * u)}px)`;
+      g.strokeStyle = `rgba(170,225,255,${0.9 * a})`;
+      for (const ln of bolt.lines) {
+        g.lineWidth = Math.max(1, 12 * u * ln.w);
+        trace(ln.pts, 0, 0);
+      }
+      g.filter = 'none';
+      g.strokeStyle = `rgba(255,255,255,${a})`;
+      for (const ln of bolt.lines) {
+        g.lineWidth = Math.max(0.8, 3.4 * u * ln.w);
+        trace(ln.pts, 0, 0);
+      }
+      g.restore();
+      void W;
+    },
     /** Where a rising bubble stops: the surface, or the underside of the ice. */
     ceil(x, L) {
       if (S.ice > 0.5 && iceTex) return iceTex.edge(x);

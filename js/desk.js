@@ -26,7 +26,7 @@ const WORLDS = { aquarium: createAquariumDesk, room: createRoomDesk };
  * is called with newer settings from the hub. `size()` returns { W, H } in CSS pixels.
  */
 // Weather big enough that Drip drops what he's doing to live through it (js/reefstate.js).
-const HERO_WEATHER = new Set(['rain', 'heavyrain', 'storm', 'hail', 'snow', 'extremecold', 'windy', 'smoke', 'nightrain', 'nightsnow']);
+const HERO_WEATHER = new Set(['rain', 'heavyrain', 'storm', 'hail', 'snow', 'extremecold', 'windy', 'fog', 'smoke', 'nightrain', 'nightsnow']);
 
 export function startDesk(canvas, { hub, getSettings, applySettings, size, timeOffset = () => 0, forcePeek = false, still = false, clean = false }) {
   const g = canvas.getContext('2d', { alpha: false });

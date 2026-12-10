@@ -6,7 +6,8 @@
 // kelp, spires, all soft and fogged), blurred coral framing the corners, bokeh drifting
 // past the lens. The glass pipe from the cooler comes down on the right.
 
-import { createReefSets, snowCaps } from './reefsets.js';
+import { createReefSets } from './reefsets.js';
+import { nightSnow, rockSnow } from './snowpack.js';
 import { TAU, clamp, hex, mix, rgb, rng, smoothstep } from '../util.js';
 import { createView, outside } from './common.js';
 import { moonPhase, moonPosition } from '../astro.js';
@@ -211,6 +212,16 @@ function paintFar(L) {
   g.fill();
   g.filter = 'none';
   return c;
+}
+
+/** Lay a snow texture: crisp white by day, crossfading to its moonlit copy after dark. */
+function drawSnow(g, snow, a, dark, W, H) {
+  g.save();
+  g.globalAlpha = a * (1 - dark);
+  if (dark < 0.99) g.drawImage(snow.day, 0, 0, W, H);
+  g.globalAlpha = a * dark;
+  if (dark > 0.01) g.drawImage(snow.night, 0, 0, W, H);
+  g.restore();
 }
 
 /** The middle distance: rock outcrops with coral framing the sides, slightly soft. */
@@ -809,8 +820,9 @@ export function createAquariumDesk(opts = {}) {
     mn.g.fillRect(0, 0, W, H);
     cache.midNight = mn.c;
     // snow lying on the rocks, made once from their own shapes
-    cache.midCap = snowCaps(cache.mid, W, H, L.dpr, u);
-    cache.frontCap = snowCaps(cache.front, W, H, L.dpr, u);
+    // (painted lazily the first time it's needed: it's a per-pixel job)
+    cache.midCap = null;
+    cache.frontCap = null;
     shoal.x = W * 0.6;
     live = document.createElement('canvas');
     live.width = Math.ceil(W / 4);
@@ -1144,10 +1156,11 @@ export function createAquariumDesk(opts = {}) {
         g.restore();
       }
       if (sets.snowGround > 0.02) {
-        g.save();
-        g.globalAlpha = smoothstep(0, 1, sets.snowGround) * (1 - o.dark * 0.5);
-        g.drawImage(cache.midCap, 0, 0, W, H);
-        g.restore();
+        if (!cache.midCap) {
+          const day = rockSnow(cache.mid, u, L.dpr);
+          cache.midCap = { day, night: nightSnow(day) };
+        }
+        drawSnow(g, cache.midCap, smoothstep(0, 0.65, sets.snowGround), o.dark, W, H);
       }
       // lightning, striking down through the water behind him
       wx.drawBolt(g, L);
@@ -1524,9 +1537,12 @@ export function createAquariumDesk(opts = {}) {
       g.transform(1, 0, sw, 1, -sw * H, 0);
       g.drawImage(cache.front, 0, 0, W, H);
       if (sets.snowGround > 0.02) {
-        g.globalAlpha = smoothstep(0, 1, sets.snowGround) * (1 - o.dark * 0.5);
-        g.drawImage(cache.frontCap, 0, 0, W, H);
-        g.globalAlpha = 1;
+        if (!cache.frontCap) {
+          // only the big boulder in the corner, not the grass at the lens
+          const day = rockSnow(cache.front, u, L.dpr, (x) => x > 0.82, 8);
+          cache.frontCap = { day, night: nightSnow(day) };
+        }
+        drawSnow(g, cache.frontCap, smoothstep(0, 0.65, sets.snowGround), o.dark, W, H);
       }
       g.restore();
       sets.front(g, L, t, o, wx.state, wx.state.ice > 0.3 ? (x) => wx.ceil(x, L) : null);
@@ -1632,6 +1648,7 @@ export function createAquariumDesk(opts = {}) {
         g.restore();
       }
       wx.grade(g, L, t, o);
+      wx.boltLight(g, L, t);
       sets.post(g, L, t, o);
       if (env.flash != null) flash = Math.max(flash, env.flash);
       if (flash > 0.02) {

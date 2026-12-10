@@ -15,6 +15,7 @@
 import { REEF_STATES, reefState } from '../reefstate.js';
 import { TAU, clamp, rng, smoothstep } from '../util.js';
 import { ceilY } from './reefweather.js';
+import { groundSnow, nightSnow } from './snowpack.js';
 
 const R = rng(4242);
 const between = (a, b) => a + R() * (b - a);
@@ -54,46 +55,6 @@ function causticTile(seed, n = 18, size = 256) {
   }
   g.putImageData(img, 0, 0);
   return c;
-}
-
-/**
- * Snow caps for a painted layer: the top rims of everything in it (rocks, coral), found by
- * taking the layer away from itself shifted down, filled white and softened. Drawn over
- * the layer with the snow cover as alpha.
- */
-export function snowCaps(src, W, H, dpr, u) {
-  const c = document.createElement('canvas');
-  c.width = src.width;
-  c.height = src.height;
-  const g = c.getContext('2d');
-  g.drawImage(src, 0, 0);
-  g.globalCompositeOperation = 'destination-out';
-  g.drawImage(src, 0, Math.round(22 * u * dpr));
-  g.globalCompositeOperation = 'source-in';
-  const wg = g.createLinearGradient(0, 0, 0, c.height);
-  wg.addColorStop(0, '#ffffff');
-  wg.addColorStop(1, '#e6f4ff');
-  g.fillStyle = wg;
-  g.fillRect(0, 0, c.width, c.height);
-  // soften and give it a lumpy edge
-  const s = document.createElement('canvas');
-  s.width = c.width;
-  s.height = c.height;
-  const sg = s.getContext('2d');
-  sg.filter = `blur(${Math.max(1, 1.6 * u * dpr).toFixed(1)}px)`;
-  sg.drawImage(c, 0, 0);
-  sg.filter = 'none';
-  sg.globalCompositeOperation = 'source-atop';
-  const r = rng(9);
-  for (let i = 0; i < 900; i++) {
-    sg.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.9)' : 'rgba(200,225,245,0.5)';
-    sg.beginPath();
-    sg.arc(r() * s.width, r() * s.height, (1 + r() * 2.5) * u * dpr, 0, TAU);
-    sg.fill();
-  }
-  void W;
-  void H;
-  return s;
 }
 
 // A hailstone: a lumpy, faceted ball of ice.
@@ -183,6 +144,47 @@ function twinkle(g, x, y, r, a, col = '255,255,255') {
   g.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
+// A fog billow: a soft heap of cloud, bright on top where the light catches it and
+// blue-grey underneath. Several are drawn drifting at different depths.
+function billow(seed, w = 640, h = 300) {
+  const q = rng(seed);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  // the heap: big puffs along a low base, smaller ones riding on top
+  for (let i = 0; i < 46; i++) {
+    const f = q();
+    const x = w * (0.12 + f * 0.76);
+    const top = Math.sin(f * Math.PI); // taller in the middle
+    const r = h * (0.14 + q() * 0.16) * (0.6 + top * 0.6);
+    const y = h * 0.78 - top * h * (0.18 + q() * 0.26);
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, 'rgba(255,255,255,0.55)');
+    rg.addColorStop(0.6, 'rgba(255,255,255,0.32)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // light from above, shadow below
+  g.globalCompositeOperation = 'source-atop';
+  const sh = g.createLinearGradient(0, h * 0.1, 0, h);
+  sh.addColorStop(0, '#fbfdff');
+  sh.addColorStop(0.55, '#dde8f0');
+  sh.addColorStop(1, '#9fb4c6');
+  g.fillStyle = sh;
+  g.fillRect(0, 0, w, h);
+  // soften
+  const s = document.createElement('canvas');
+  s.width = w;
+  s.height = h;
+  const sg = s.getContext('2d');
+  sg.filter = 'blur(5px)';
+  sg.drawImage(c, 0, 0);
+  return s;
+}
+let billows = null;
+
 const tintCache = new Map();
 function tinted(tile, col) {
   const key = tile.id + col.join(',');
@@ -219,67 +221,18 @@ export function createReefSets() {
   let snowGround = 0; // snow lying on the sand and rocks, 0..1
   let groundTex = null;
   let lantern = null; // the lantern fish in the fog
+  let moonAt = 0.47; // where the moon's shimmer sits (fraction of the width)
   let tink = 0;
   let lastDt = 1 / 30;
 
   // shorthand weights
   const w = () => ({
-    sun: Math.max(K.sunny, K.uv * 1.25, K.hot * 0.95),
+    sun: Math.max(K.sunny, K.uv * 1.05, K.hot * 0.95),
     rain: Math.max(K.rain, K.heavyrain * 1.6, K.nightrain, K.storm * 1.3, K.hail * 0.8),
     snow: Math.max(K.snow, K.nightsnow),
     cold: Math.max(K.freezing, K.extremecold, K.snow * 0.5, K.nightsnow * 0.5),
     night: Math.max(K.nightclear, K.nightrain * 0.6, K.nightsnow * 0.6),
   });
-
-  function paintGroundSnow(L) {
-    const { W, H, u, dpr } = L;
-    const c = document.createElement('canvas');
-    c.width = Math.ceil(W * dpr);
-    c.height = Math.ceil(H * dpr);
-    const g = c.getContext('2d');
-    g.scale(dpr, dpr);
-    const r = rng(31);
-    // drifts lying on the sand, thicker in the hollows, patchy near you
-    for (let i = 0; i < W / (5 * u); i++) {
-      const x = r() * W;
-      const gy = L.groundAt(x);
-      const y = gy + r() ** 1.7 * (H - gy);
-      const near = (y - gy) / (H - gy);
-      const rx = (30 + r() * 90) * u * (0.6 + near * 1.4);
-      const ry = rx * (0.16 + r() * 0.1);
-      const sg = g.createRadialGradient(x, y, 0, x, y, rx);
-      const a = (0.6 + r() * 0.4) * (1 - near * 0.35);
-      sg.addColorStop(0, `rgba(250,253,255,${a})`);
-      sg.addColorStop(0.65, `rgba(236,246,255,${a * 0.75})`);
-      sg.addColorStop(1, 'rgba(236,246,255,0)');
-      g.fillStyle = sg;
-      g.save();
-      g.translate(x, y);
-      g.scale(1, ry / rx);
-      g.translate(-x, -y);
-      g.fillRect(x - rx, y - rx, rx * 2, rx * 2);
-      g.restore();
-    }
-    // a bright rim along the top of the sand
-    g.strokeStyle = 'rgba(255,255,255,0.85)';
-    g.lineWidth = 7 * u;
-    g.lineCap = 'round';
-    g.beginPath();
-    for (let x = 0; x <= W; x += 10 * u) {
-      const y = L.groundAt(x) + 3 * u + Math.sin(x / (23 * u)) * 2 * u;
-      x ? g.lineTo(x, y) : g.moveTo(x, y);
-    }
-    g.stroke();
-    // sparkle grains
-    for (let i = 0; i < W / (3 * u); i++) {
-      const x = r() * W;
-      const gy = L.groundAt(x);
-      const y = gy + r() ** 1.5 * (H - gy);
-      g.fillStyle = `rgba(255,255,255,${0.5 + r() * 0.5})`;
-      g.fillRect(x, y, 1.4 * u, 1.4 * u);
-    }
-    return { c, W, H, dpr };
-  }
 
   function makeIcicles(L) {
     const { W, u } = L;
@@ -504,11 +457,13 @@ export function createReefSets() {
       // the lantern fish: swims slowly near Drip in the fog
       if (K.fog > 0.05) {
         if (!lantern) lantern = { x: (drip && drip.visible ? drip.x : W * 0.5) - 420 * u, y: H * 0.62, dir: 1, ph: 0 };
-        const home = (drip && drip.visible ? drip.x : W * 0.5) - 260 * u;
+        const home = (drip && drip.visible ? drip.x : W * 0.5) - 300 * u;
         lantern.ph += dt;
-        lantern.x += ((home + Math.sin(lantern.ph * 0.2) * 120 * u) - lantern.x) * Math.min(1, dt * 0.4);
-        lantern.y = H * 0.6 + Math.sin(lantern.ph * 0.7) * 20 * u;
-        lantern.dir = Math.cos(lantern.ph * 0.2) >= 0 ? 1 : -1;
+        lantern.x += ((home + Math.sin(lantern.ph * 0.2) * 50 * u) - lantern.x) * Math.min(1, dt * 0.4);
+        lantern.y = L.groundAt(lantern.x) - 150 * u + Math.sin(lantern.ph * 0.7) * 14 * u;
+        // faces Drip, lighting his way
+        const dx = (drip && drip.visible ? drip.x : W * 0.5) - lantern.x;
+        lantern.dir = dx >= 0 ? 1 : -1;
       } else lantern = null;
 
       tink = Math.max(0, tink - dt * 3);
@@ -532,7 +487,7 @@ export function createReefSets() {
       g.save();
       // ---- the sun: a white-hot hotspot breaking through the ripples ----
       if (k.sun > 0.02 && o.dark < 0.9) {
-        const a = k.sun * (1 - o.dark);
+        const a = k.sun * (1 - o.dark) * (1 - K.uv * 0.3);
         const gold = K.hot;
         const col = gold > 0.3 ? '255,236,170' : '255,252,235';
         g.globalCompositeOperation = 'lighter';
@@ -557,51 +512,84 @@ export function createReefSets() {
           g.fill();
         }
       }
-      // ---- the moon in its window: a silver shimmer through the surface ----
-      if (k.night > 0.02 && o.dark > 0.3) {
-        // the moon's phase sets how bright it is; below the horizon there's only the glow
+      // ---- the moon in its window: a broken silver shimmer just under the surface, ----
+      // ---- ripple rings spreading wide around it across the surface band ----
+      if (K.nightclear > 0.02 && o.dark > 0.3) {
         const lm = L.light || {};
-        const a = k.night * smoothstep(0.3, 0.9, o.dark) * (0.35 + 0.65 * (lm.moonLit ?? 0.7)) * (0.55 + 0.45 * (lm.moonUp ?? 1));
-        const mx = W * (lm.moonX ?? 0.47);
-        const my = L.surfaceY + 34 * u;
+        // phase and height matter, but a clear night always shows the moon's shimmer
+        const lit = 0.75 + 0.25 * (lm.moonLit ?? 0.7);
+        const a = K.nightclear * smoothstep(0.3, 0.9, o.dark) * lit * (0.8 + 0.2 * (lm.moonUp ?? 1));
+        const mx = W * clamp(lm.moonUp > 0.2 ? lm.moonX ?? 0.47 : 0.47, 0.3, 0.62);
+        const my = L.surfaceY + 52 * u;
+        moonAt = mx / W;
         g.globalCompositeOperation = 'lighter';
-        // Snell's window: a soft bright ellipse of sky
-        const wg = g.createRadialGradient(mx, my, 0, mx, my, 420 * u);
-        wg.addColorStop(0, `rgba(150,180,240,${0.28 * a})`);
-        wg.addColorStop(0.55, `rgba(90,120,200,${0.12 * a})`);
+        // Snell's window: a soft wide glow of sky
+        const wg = g.createRadialGradient(mx, my, 0, mx, my, 560 * u);
+        wg.addColorStop(0, `rgba(150,185,250,${0.4 * a})`);
+        wg.addColorStop(0.35, `rgba(100,140,230,${0.16 * a})`);
         wg.addColorStop(1, 'rgba(90,120,200,0)');
         g.fillStyle = wg;
         g.save();
         g.translate(mx, my);
-        g.scale(1, 0.3);
+        g.scale(1, 0.24);
         g.translate(-mx, -my);
-        g.fillRect(mx - 420 * u, my - 420 * u, 840 * u, 840 * u);
+        g.fillRect(mx - 560 * u, my - 560 * u, 1120 * u, 1120 * u);
         g.restore();
-        // the moon, broken into wobbling slices by the ripples
-        const mr = 30 * u;
-        for (let i = -6; i <= 6; i++) {
-          const yy = my + i * mr * 0.16;
-          const half = Math.sqrt(Math.max(0, 1 - (i / 6.5) ** 2)) * mr * 1.2;
-          const off = Math.sin(t * 1.6 + i * 0.9) * 7 * u + Math.sin(t * 0.7 + i * 2.1) * 4 * u;
-          g.fillStyle = `rgba(235,242,255,${0.9 * a})`;
-          g.beginPath();
-          g.ellipse(mx + off, yy, half, mr * 0.075, 0, 0, TAU);
-          g.fill();
+        // the ripple rings: many, wide and flat, each a bright broken arc that wavers
+        g.lineCap = 'round';
+        const NR = 9;
+        for (let i = 0; i < NR; i++) {
+          const p = (t * 0.035 + i / NR) % 1;
+          const rx = (50 + p * 620) * u;
+          const ry = rx * 0.13;
+          const fade = smoothstep(0, 0.08, p) * (1 - p) ** 1.3;
+          g.lineWidth = (3.4 - p * 1.8) * u;
+          // broken into arcs: brightest on the near (lower) side, where the light catches
+          for (let s2 = 0; s2 < 6; s2++) {
+            const a0 = (s2 / 6) * TAU + Math.sin(i * 3.1 + s2) * 0.3 + t * 0.05;
+            const len = 0.6 + 0.35 * Math.sin(i * 1.7 + s2 * 2.3);
+            const near = 0.55 + 0.45 * Math.sin(a0 + len * 0.5);
+            g.strokeStyle = `rgba(195,220,255,${1.0 * a * fade * near})`;
+            g.beginPath();
+            g.ellipse(mx, my + 4 * u, rx, ry, 0, a0, a0 + len);
+            g.stroke();
+          }
         }
-        const halo = g.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 4);
-        halo.addColorStop(0, `rgba(220,232,255,${0.5 * a})`);
-        halo.addColorStop(1, 'rgba(220,232,255,0)');
-        g.fillStyle = halo;
-        g.fillRect(mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
-        // rings spreading out from it on the surface
-        g.lineWidth = 1.6 * u;
-        for (let i = 0; i < 4; i++) {
-          const p = (t * 0.12 + i / 4) % 1;
-          g.strokeStyle = `rgba(200,215,255,${0.35 * a * (1 - p)})`;
+        // the moon itself, broken by the ripples into bright wobbling squiggles
+        const mr = 60 * u;
+        g.lineWidth = 3.6 * u;
+        for (let i = -7; i <= 7; i++) {
+          const yy = my - 8 * u + i * mr * 0.12;
+          const half = Math.sqrt(Math.max(0, 1 - (i / 7.5) ** 2)) * mr * 1.3;
+          const off = Math.sin(t * 1.6 + i * 0.9) * 9 * u + Math.sin(t * 0.7 + i * 2.1) * 5 * u;
+          const bright = 0.6 + 0.4 * Math.sin(t * 3.1 + i * 1.3);
+          g.strokeStyle = `rgba(240,246,255,${0.85 * a * bright})`;
           g.beginPath();
-          g.ellipse(mx, my, (60 + p * 360) * u, (10 + p * 50) * u, 0, 0, TAU);
+          // each slice is a little squiggle, not a straight bar
+          for (let q = 0; q <= 10; q++) {
+            const xx = mx + off - half + (q / 10) * half * 2;
+            const y2 = yy + Math.sin(q * 1.4 + t * 4 + i) * 2.2 * u;
+            q ? g.lineTo(xx, y2) : g.moveTo(xx, y2);
+          }
           g.stroke();
         }
+        const halo = g.createRadialGradient(mx, my, mr * 0.3, mx, my, mr * 3.2);
+        halo.addColorStop(0, `rgba(225,236,255,${0.55 * a})`);
+        halo.addColorStop(1, 'rgba(220,232,255,0)');
+        g.fillStyle = halo;
+        g.save();
+        g.translate(mx, my);
+        g.scale(1, 0.55);
+        g.translate(-mx, -my);
+        g.fillRect(mx - mr * 3.2, my - mr * 3.2, mr * 6.4, mr * 6.4);
+        g.restore();
+        // a faint bright line where the surface meets the air
+        const lg = g.createLinearGradient(mx - 600 * u, 0, mx + 600 * u, 0);
+        lg.addColorStop(0, 'rgba(170,200,255,0)');
+        lg.addColorStop(0.5, `rgba(190,215,255,${0.5 * a})`);
+        lg.addColorStop(1, 'rgba(170,200,255,0)');
+        g.fillStyle = lg;
+        g.fillRect(mx - 600 * u, L.surfaceY, 1200 * u, 2 * u);
       }
       // ---- a cloud's shadow drifting over the surface ----
       if (K.cloudy > 0.02 || K.smoke > 0.02) {
@@ -632,7 +620,7 @@ export function createReefSets() {
       const { W, H, u } = L;
       const k = w();
       const sunA = k.sun * (1 - o.dark);
-      const moonA = k.night * smoothstep(0.3, 0.9, o.dark);
+      const moonA = K.nightclear * smoothstep(0.3, 0.9, o.dark);
       if (sunA < 0.02 && moonA < 0.02) return;
       g.save();
       g.globalCompositeOperation = 'lighter';
@@ -663,7 +651,7 @@ export function createReefSets() {
       if (sunA > 0.02) {
         const sx = (L.light ? L.light.sunX : 0.4) * W;
         const col = K.hot > 0.3 ? '255,226,150' : K.smoke > 0.3 ? '255,170,90' : '235,250,255';
-        draw(sx, sunA * (0.85 + K.uv * 0.3) * (1 - K.hot * 0.3), col, 13, 1.5, H * 0.95);
+        draw(sx, sunA * (0.85 - K.uv * 0.2) * (1 - K.hot * 0.3), col, 13, 1.5, H * 0.95);
         // UV: hard rainbow-edged flare across the water
         if (K.uv > 0.05) {
           const cx = W * 0.5;
@@ -676,7 +664,7 @@ export function createReefSets() {
             const hue = ['255,120,220', '150,160,255', '120,230,255', '170,255,170', '255,230,130'][i - 1];
             const fg = g.createRadialGradient(fx, fy, fr * 0.4, fx, fy, fr);
             fg.addColorStop(0, `rgba(${hue},0)`);
-            fg.addColorStop(0.8, `rgba(${hue},${0.12 * K.uv})`);
+            fg.addColorStop(0.8, `rgba(${hue},${0.08 * K.uv})`);
             fg.addColorStop(1, `rgba(${hue},0)`);
             g.fillStyle = fg;
             g.beginPath();
@@ -685,7 +673,37 @@ export function createReefSets() {
           }
         }
       }
-      if (moonA > 0.02) draw(W * ((L.light && L.light.moonX) ?? 0.47), moonA * 0.8 * (0.35 + 0.65 * ((L.light && L.light.moonLit) ?? 0.7)), '190,210,255', 9, 0.9, H * 0.85);
+      if (moonA > 0.02) {
+        // moonbeams: soft wide shafts fanning down from the whole shimmer, not one point
+        const mx = W * moonAt;
+        const top = L.surfaceY + 40 * u;
+        g.filter = `blur(${Math.round(10 * u)}px)`;
+        for (let i = 0; i < 15; i++) {
+          const f = (i + 0.5) / 15 - 0.5;
+          const ox = mx + f * 220 * u;
+          const ang = f * 1.0 + Math.sin(t * 0.11 + i * 1.7) * 0.03;
+          const len = H * (0.5 + ((i * 37) % 5) * 0.06);
+          const wd = (18 + ((i * 53) % 7) * 8) * u;
+          const flick = 0.55 + 0.45 * Math.sin(t * 0.5 + i * 2.3) * Math.sin(t * 0.21 + i);
+          const ex = ox + Math.sin(ang) * len;
+          const ey = top + Math.cos(ang) * len;
+          const rg = g.createLinearGradient(ox, top, ex, ey);
+          rg.addColorStop(0, `rgba(170,200,255,${0.2 * moonA * flick})`);
+          rg.addColorStop(0.5, `rgba(140,175,255,${0.08 * moonA * flick})`);
+          rg.addColorStop(1, 'rgba(140,175,255,0)');
+          g.fillStyle = rg;
+          const px = Math.cos(ang);
+          const py = -Math.sin(ang);
+          g.beginPath();
+          g.moveTo(ox - px * wd * 0.5, top - py * wd * 0.5);
+          g.lineTo(ox + px * wd * 0.5, top + py * wd * 0.5);
+          g.lineTo(ex + px * wd * 1.8, ey + py * wd * 1.8);
+          g.lineTo(ex - px * wd * 1.8, ey - py * wd * 1.8);
+          g.closePath();
+          g.fill();
+        }
+        g.filter = 'none';
+      }
       g.restore();
     },
 
@@ -695,8 +713,8 @@ export function createReefSets() {
       const k = w();
       // ---- caustics: a bright net of light rippling over the sand ----
       const sunA = k.sun * (1 - o.dark);
-      const moonA = k.night * smoothstep(0.3, 0.9, o.dark) * 0.6;
-      const ca = Math.max(sunA * (1 + K.uv * 0.5), moonA) * (1 - snowGround * 0.4);
+      const moonA = K.nightclear * smoothstep(0.3, 0.9, o.dark) * 0.6;
+      const ca = Math.max(sunA * (1 + K.uv * 0.3), moonA) * (1 - snowGround * 0.4);
       if (ca > 0.02 && tiles) {
         g.save();
         g.beginPath();
@@ -746,11 +764,24 @@ export function createReefSets() {
       }
       // ---- snow lying on the sand ----
       if (snowGround > 0.02) {
-        if (!groundTex || groundTex.W !== W || groundTex.H !== H || groundTex.dpr !== L.dpr) groundTex = paintGroundSnow(L);
-        g.save();
-        g.globalAlpha = smoothstep(0, 1, snowGround) * (1 - o.dark * 0.45);
-        g.drawImage(groundTex.c, 0, 0, W, H);
-        g.restore();
+        if (!groundTex || groundTex.W !== W || groundTex.H !== H || groundTex.dpr !== L.dpr) groundTex = { W, H, dpr: L.dpr };
+        // a frosting first; deep crusty drifts once it's properly cold
+        const light = smoothstep(0.03, 0.45, snowGround);
+        const heavy = smoothstep(0.62, 0.95, snowGround);
+        for (const [key, a, isHeavy] of [['light', light * (1 - heavy * 0.6), false], ['heavy', heavy, true]]) {
+          if (a < 0.01) continue;
+          if (!groundTex[key]) {
+            const day = groundSnow(L, isHeavy).c;
+            groundTex[key] = { day, night: nightSnow(day) };
+          }
+          const tex = groundTex[key];
+          g.save();
+          g.globalAlpha = a * (1 - o.dark);
+          if (o.dark < 0.99) g.drawImage(tex.day, 0, 0, W, H);
+          g.globalAlpha = a * o.dark;
+          if (o.dark > 0.01) g.drawImage(tex.night, 0, 0, W, H);
+          g.restore();
+        }
       }
       // ---- a cloud's shadow sliding over the sand ----
       if (K.cloudy > 0.02) {
@@ -776,76 +807,173 @@ export function createReefSets() {
         drawHail(g, s, u);
         g.restore();
       }
-      // ---- the lantern fish, its lure glowing in the murk ----
-      if (lantern) this.lanternFish(g, L, t, K.fog);
+      // ---- fog banks rolling through behind Drip ----
+      if (K.fog > 0.02) this.fogBanks(g, L, t, K.fog, 'back', o.dark);
+    },
+
+    /**
+     * Fog banks rolling slowly through the reef. 'back' banks drift behind Drip across the
+     * middle distance; 'front' is a low bank hugging the sand and billows over the corners.
+     */
+    fogBanks(g, L, t, a, layer, dark) {
+      const { W, H, u } = L;
+      if (!billows) billows = [billow(71), billow(72), billow(73), billow(74, 760, 260)];
+      g.save();
+      const night = dark > 0.5;
+      if (night) g.filter = 'brightness(0.45) saturate(1.3)';
+      const banks =
+        layer === 'back'
+          ? [
+              // [sprite, speed u/s, y (×H), width (×W), alpha, phase]
+              [0, 9, 0.36, 0.55, 0.4, 0.1],
+              [1, -6, 0.5, 0.6, 0.55, 0.55],
+              [2, 12, 0.62, 0.5, 0.65, 0.3],
+              [3, -8, 0.7, 0.75, 0.7, 0.8],
+              [1, 15, 0.76, 0.45, 0.6, 0.05],
+            ]
+          : [
+              [3, 10, 0.95, 0.8, 0.6, 0.2],
+              [0, -13, 0.99, 0.65, 0.55, 0.65],
+              [2, 7, 0.9, 0.32, 0.35, 0.95],
+            ];
+      for (const [i, sp, fy, fw, fa, ph] of banks) {
+        const b = billows[i];
+        const bw = W * fw;
+        const bh = bw * (b.height / b.width);
+        const span = W + bw;
+        let x = (((ph * span + t * sp * u) % span) + span) % span - bw;
+        // a slow swell as each bank rolls
+        const y = H * fy - bh * 0.75 + Math.sin(t * 0.21 + ph * 9) * 10 * u;
+        const breathe = 1 + Math.sin(t * 0.17 + ph * 5) * 0.04;
+        g.globalAlpha = a * fa;
+        g.drawImage(b, x, y, bw * breathe, bh * breathe);
+      }
+      // the low blanket over the sand, in front
+      if (layer === 'front') {
+        const gy = H * 0.9;
+        const fg = g.createLinearGradient(0, gy - 90 * u, 0, H);
+        const c = night ? '90,110,140' : '226,236,243';
+        fg.addColorStop(0, `rgba(${c},0)`);
+        fg.addColorStop(0.5, `rgba(${c},${0.45 * a})`);
+        fg.addColorStop(1, `rgba(${c},${0.7 * a})`);
+        g.globalAlpha = 1;
+        g.fillStyle = fg;
+        g.fillRect(0, gy - 90 * u, W, H);
+      }
+      g.restore();
     },
 
     lanternFish(g, L, t, a) {
       const { u } = L;
       const f = lantern;
-      const s = 1.15 * u;
+      const s = 1.3 * u;
+      const bob = Math.sin(t * 1.7) * 3;
       g.save();
-      g.translate(f.x, f.y);
+      g.translate(f.x, f.y + bob * u);
       g.scale(f.dir * s, s);
+      g.rotate(Math.sin(t * 0.9) * 0.05);
       g.globalAlpha = a;
-      // the body: round, golden, with a toothy grin
-      const bg = g.createRadialGradient(-10, -14, 4, 0, 0, 46);
-      bg.addColorStop(0, '#ffd77a');
-      bg.addColorStop(1, '#e89a2c');
-      g.fillStyle = bg;
-      g.beginPath();
-      g.ellipse(0, 0, 46, 36, 0, 0, TAU);
-      g.fill();
       // tail, beating
-      const beat = Math.sin(t * 5) * 6;
-      g.fillStyle = '#e8902a';
+      const beat = Math.sin(t * 5) * 7;
+      g.fillStyle = '#e27f22';
       g.beginPath();
-      g.moveTo(-40, 0);
-      g.lineTo(-72, -20 + beat);
-      g.lineTo(-66, 0);
-      g.lineTo(-72, 20 + beat);
+      g.moveTo(-38, -4);
+      g.quadraticCurveTo(-64, -30 + beat, -74, -24 + beat);
+      g.quadraticCurveTo(-62, 0, -74, 26 + beat);
+      g.quadraticCurveTo(-62, 26 + beat, -38, 6);
       g.closePath();
       g.fill();
-      // fins
-      g.fillStyle = '#f0a83a';
+      // the body: a round, chubby angler, golden on top, warmer below
+      const bg = g.createRadialGradient(-6, -18, 4, 0, 2, 50);
+      bg.addColorStop(0, '#ffe08a');
+      bg.addColorStop(0.55, '#f8b545');
+      bg.addColorStop(1, '#d9761c');
+      g.fillStyle = bg;
       g.beginPath();
-      g.ellipse(-4, 20, 14, 7, 0.5 + Math.sin(t * 4) * 0.2, 0, TAU);
+      g.ellipse(0, 0, 48, 40, 0, 0, TAU);
       g.fill();
-      // eye
+      // freckles
+      g.fillStyle = 'rgba(190,90,20,0.35)';
+      for (const [x, y, r] of [[-20, -18, 4], [-30, -4, 3], [-12, -28, 2.6], [-26, 12, 3.2], [-4, -32, 2.2]]) {
+        g.beginPath();
+        g.arc(x, y, r, 0, TAU);
+        g.fill();
+      }
+      // a shine
+      g.fillStyle = 'rgba(255,255,240,0.55)';
+      g.beginPath();
+      g.ellipse(-8, -24, 14, 6, -0.3, 0, TAU);
+      g.fill();
+      // little fins, paddling
+      g.fillStyle = '#f09a30';
+      g.beginPath();
+      g.ellipse(-6, 24, 15, 7, 0.6 + Math.sin(t * 4) * 0.25, 0, TAU);
+      g.fill();
+      g.beginPath();
+      g.moveTo(-18, -36);
+      g.quadraticCurveTo(-8, -50, 4, -38);
+      g.fill();
+      // the big underbite: a wide mouth with a few tiny teeth
+      g.fillStyle = '#7a2e12';
+      g.beginPath();
+      g.moveTo(16, 10);
+      g.quadraticCurveTo(34, 26, 48, 6);
+      g.quadraticCurveTo(34, 16, 16, 10);
+      g.fill();
+      g.fillStyle = '#fffaf0';
+      for (const tx of [22, 30, 38, 44]) {
+        g.beginPath();
+        g.moveTo(tx - 2.5, 13 + (tx - 30) * 0.15);
+        g.lineTo(tx, 6 + (tx - 30) * 0.1);
+        g.lineTo(tx + 2.5, 13 + (tx - 30) * 0.15);
+        g.fill();
+      }
+      // eye: big, looking at the lure
       g.fillStyle = '#fff';
       g.beginPath();
-      g.arc(20, -10, 11, 0, TAU);
+      g.arc(20, -12, 12, 0, TAU);
       g.fill();
       g.fillStyle = '#1b2233';
       g.beginPath();
-      g.arc(23, -9, 6.5, 0, TAU);
+      g.arc(24, -14, 7, 0, TAU);
       g.fill();
       g.fillStyle = '#fff';
       g.beginPath();
-      g.arc(25, -12, 2.2, 0, TAU);
+      g.arc(26, -17, 2.4, 0, TAU);
       g.fill();
-      // smile
-      g.strokeStyle = '#7a3a10';
+      // a determined little brow
+      g.strokeStyle = '#a44c12';
       g.lineWidth = 3;
       g.lineCap = 'round';
       g.beginPath();
-      g.arc(30, 8, 12, 0.1 * Math.PI, 0.6 * Math.PI);
+      g.moveTo(10, -28);
+      g.lineTo(30, -26);
       g.stroke();
-      // the lure on its stalk
-      const lx = 58 + Math.sin(t * 1.3) * 4;
-      const ly = -58 + Math.cos(t * 1.1) * 4;
-      g.strokeStyle = '#d0852a';
-      g.lineWidth = 3;
+      // the lure on its stalk, arching out ahead of his face
+      const lx = 70 + Math.sin(t * 1.3) * 5;
+      const ly = -34 + Math.cos(t * 1.1) * 5;
+      g.strokeStyle = '#c9721f';
+      g.lineWidth = 3.4;
       g.beginPath();
-      g.moveTo(8, -32);
-      g.quadraticCurveTo(30, -76, lx, ly);
+      g.moveTo(6, -38);
+      g.bezierCurveTo(14, -82, 60, -84, lx, ly - 6);
       g.stroke();
-      g.fillStyle = '#fff6c8';
+      // the bulb: a hot core in a soft halo
+      const fl = 0.85 + 0.15 * Math.sin(t * 5) * Math.sin(t * 2.3);
+      const hg = g.createRadialGradient(lx, ly, 0, lx, ly, 34);
+      hg.addColorStop(0, `rgba(255,250,210,${0.9 * fl})`);
+      hg.addColorStop(0.3, `rgba(255,220,120,${0.45 * fl})`);
+      hg.addColorStop(1, 'rgba(255,200,100,0)');
+      g.fillStyle = hg;
       g.beginPath();
-      g.arc(lx, ly, 6, 0, TAU);
+      g.arc(lx, ly, 34, 0, TAU);
+      g.fill();
+      g.fillStyle = '#fffbe6';
+      g.beginPath();
+      g.arc(lx, ly, 7, 0, TAU);
       g.fill();
       g.restore();
-      f.lure = { x: f.x + f.dir * lx * s, y: f.y + ly * s };
+      f.lure = { x: f.x + f.dir * lx * s, y: f.y + (ly + bob) * s };
     },
 
     /** Over Drip: rain streaks, hail falling, snowflakes, current, crystals, icicles, sparkles. */
@@ -1083,6 +1211,10 @@ export function createReefSets() {
         twinkle(g, s.x, s.y, s.r * (0.6 + 0.4 * Math.sin(p * Math.PI)), a, K.hot > 0.3 ? '255,240,190' : '255,255,255');
       }
       g.restore();
+      // ---- the angler, swimming just ahead of him with its lure lit ----
+      if (lantern) this.lanternFish(g, L, t, K.fog);
+      // ---- the fog's low bank, rolling over the sand in front of him ----
+      if (K.fog > 0.02) this.fogBanks(g, L, t, K.fog, 'front', o.dark);
       void dt;
     },
 
@@ -1126,7 +1258,7 @@ export function createReefSets() {
       // high UV: harsh, bright and a little bleached
       if (K.uv > 0.02) {
         g.globalCompositeOperation = 'screen';
-        g.fillStyle = `rgba(120,170,210,${0.07 * K.uv})`;
+        g.fillStyle = `rgba(120,170,210,${0.04 * K.uv})`;
         g.fillRect(0, 0, W, H);
       }
       // a downpour: dark, heavy water
@@ -1147,8 +1279,8 @@ export function createReefSets() {
         const { x, y } = lantern.lure;
         const fl = 0.85 + 0.15 * Math.sin(t * 5) * Math.sin(t * 2.3);
         const lg = g.createRadialGradient(x, y, 0, x, y, 160 * u);
-        lg.addColorStop(0, `rgba(255,240,170,${0.9 * K.fog * fl})`);
-        lg.addColorStop(0.12, `rgba(255,220,130,${0.45 * K.fog * fl})`);
+        lg.addColorStop(0, `rgba(255,240,170,${0.55 * K.fog * fl})`);
+        lg.addColorStop(0.1, `rgba(255,220,130,${0.22 * K.fog * fl})`);
         lg.addColorStop(1, 'rgba(255,200,110,0)');
         g.fillStyle = lg;
         g.fillRect(x - 160 * u, y - 160 * u, 320 * u, 320 * u);
