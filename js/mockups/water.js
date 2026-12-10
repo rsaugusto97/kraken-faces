@@ -16,6 +16,8 @@ import { dayStatus } from '../schedule.js';
 import { book, wateringCan } from '../worlds/common.js';
 import { clamp } from '../util.js';
 import { createFx } from './fx.js';
+import { DOING as ACTS } from '../mind/react.js';
+const ACT = new URLSearchParams(location.search).get('act');
 
 const q = new URLSearchParams(location.search);
 const theme = q.get('theme') || 'lagoon';
@@ -217,7 +219,9 @@ function frame(dt) {
     lookAt = [clamp((L.lookAt.x - D.x) / k, -1, 1) * 11, clamp((L.lookAt.y - env.drip.headY) / k, -1, 1) * 7];
   }
   const speech = { text: '', alpha: 0, headY: 0 };
-  pet.render(bg, { ...env, noShadow: true, bare: true, hud: false, stay: true, indoors: false, forceMood: D.doing === 'nap' ? 'sleep' : null, speechOut: speech, lookAt });
+  const doing = ACT ? { ...ACTS[ACT], kind: ACT, touch: 0.9, bop: ACT === 'music' || new URLSearchParams(location.search).get('music') ? 0.25 + 0.25 * Math.max(0, Math.sin(T * 7.5)) ** 8 : undefined } : null;
+  if (ACT === 'music') Object.assign(doing, { prop: null, text: 'Bopping' });
+  pet.render(bg, { ...env, doing, noShadow: true, bare: true, hud: false, stay: true, indoors: false, forceMood: D.doing === 'nap' ? 'sleep' : null, speechOut: speech, lookAt });
   if (D.phase === 'pop' || D.phase === 'dive' || visible) {
     // squash and stretch: stretched in flight, squashed on landing
     let sx = 1;

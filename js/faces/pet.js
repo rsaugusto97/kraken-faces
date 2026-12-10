@@ -20,6 +20,7 @@ import { nextChange } from '../companion.js';
 import { createRoomCooler } from '../worlds/room.js';
 import { fmtMins } from '../util.js';
 import { miniDrip } from '../ui.js';
+import { createProps, stepProps, drawProp, drawShh, drawGlasses, drawBeret, drawBrush, drawPops } from './props.js';
 
 const BODY = {
   chill: [hex('#a5f5ff'), hex('#3cc4fa'), hex('#1b66d6')],
@@ -856,6 +857,11 @@ export default function createPet() {
   const confetti = [];
   const floaters = []; // hearts drifting up on Valentine's
   let sweatTimer = 0;
+  const props = createProps(); // what he holds while doing things with you
+  let pose = { k: 0 };
+  let gk = 0; // glasses
+  let bk = 0; // beret
+  let momentSeen = 0;
   let zTimer = 0;
   let noteTimer = 0;
   let puffTimer = 0;
@@ -895,6 +901,10 @@ export default function createPet() {
     const ds = env.dayStatus;
     const onBreak = ds.state === 'during' && isBreakLike(ds.current.label);
     if (hot) return { mood: 'hot', ds };
+    // the mind knows what you're actually doing, which beats guessing from the load
+    const doing = env.doing;
+    if (doing && doing.kind === 'game') return { mood: 'gaming', ds };
+    if (doing && doing.prop) return { mood: 'chill', ds };
     if (gaming) return { mood: 'gaming', ds };
     if (busy) return { mood: 'busy', ds };
     if (env.forceMood) return { mood: env.forceMood, ds };
@@ -911,6 +921,9 @@ export default function createPet() {
     const u = settings.units;
     if (mood === 'hot') return `Toasty! CPU ${tempStr(sys.cpuTemp, u)}${sys.gpuTemp != null ? `, GPU ${tempStr(sys.gpuTemp, u)}` : ''}`;
     if (drinking) return 'Water time! Have a sip with me';
+    // the mind: an ask (water, a break, bedtime) or a moment (hello, GG, a record)
+    if (env.ask && env.ask.text) return env.ask.text;
+    if (env.mindMoment && env.mindMoment.line && !env.mindMoment.recap) return env.mindMoment.line;
     const moment = env.companion && env.companion.moment;
     if (moment) return moment.line;
     if (partying) return `New outfit unlocked: ${care.party.name}!`;
@@ -959,6 +972,7 @@ export default function createPet() {
     if (h >= 5 && h < 11) add('Good morning!', 1);
     if (h >= 22 || h < 2) add('Getting late… bed soon?', 1.5);
     if (ds.state === 'after') add('Work’s done. Nice job today!', 1);
+    for (const [line, wgt] of env.mindChatter || []) add(line, wgt);
     add('Blub blub!', 0.4);
     add('I like it in here', 0.3);
     return out;
@@ -975,8 +989,17 @@ export default function createPet() {
     return options.length ? options[options.length - 1][0] : '';
   }
 
+  function brainAct(name) {
+    const dur = { wave: 2.6, dance: 3.6, look: 2.4, wink: 1.6, surprise: 1.1, yawn: 2.6 }[name];
+    if (!dur || (action && action.name === name)) return;
+    hop = null;
+    toy = null;
+    action = { name, t: 0, dur };
+  }
+
   let stay = false;
   function startAction(mood, care) {
+    if (props.shown) return; // busy with you: no wandering off
     const calm = mood === 'chill' || mood === 'drowsy' || mood === 'tired';
     if (!calm) return;
     let pool = stay ? ['wave', 'dance', 'look', 'wink', 'wave'] : ['hop', 'hop', 'wave', 'dance', 'bubble', 'look', 'wink'];
@@ -1062,6 +1085,13 @@ export default function createPet() {
       }
       const { sys, settings, dt, t, now } = env;
       const care = env.care;
+      // a moment from the mind (hello, welcome back, GG, a record): act it out once
+      const mm = env.mindMoment;
+      if (mm && mm.at !== momentSeen) {
+        momentSeen = mm.at;
+        const how = { wave: 'wave', cheer: 'dance', dance: 'dance', curious: 'look', happy: 'wink' }[mm.mood];
+        if (how) brainAct(how);
+      }
       stay = !!env.stay;
       const { mood, ds } = chooseMood(env);
       const u = settings.units;
@@ -1431,6 +1461,22 @@ export default function createPet() {
         sx = 1 + land * 0.12;
       }
 
+      // doing things alongside you: the prop's pose
+      pose = stepProps(props, env.doing || null, dt, t, { bob, touch: env.doing ? env.doing.touch || 0 : 0, lvl: env.doing ? env.doing.bop || 0 : 0 });
+      if (pose.k > 0 && !drinking && !(action && action.name === 'hop')) {
+        bob *= 1 + (pose.bob - 1) * pose.k;
+        tilt += (pose.lean || 0) * pose.k;
+      }
+      // music: a little bounce on each beat
+      if (env.doing && env.doing.bop != null && !drinking) {
+        const kick = props.beat.kick;
+        bob -= kick * 9;
+        sy += kick * 0.04;
+        sx -= kick * 0.03;
+      }
+      gk += ((env.doing && env.doing.glasses ? 1 : 0) - gk) * ease(dt, 4);
+      bk += ((env.doing && env.doing.beret ? 1 : 0) - bk) * ease(dt, 4);
+
       // blinking & looking
       blinkT -= dt;
       if (blinkT <= 0) {
@@ -1448,6 +1494,7 @@ export default function createPet() {
       if (act === 'look') lookTarget = [0, 2];
       // Something in his world caught his eye (a fish swimming by, the turtle).
       if (env.lookAt && act !== 'bubble') lookTarget = env.lookAt;
+      if (pose.look && pose.k > 0.3 && !drinking) lookTarget = pose.look;
       look[0] += (lookTarget[0] + facing * 7 - look[0]) * ease(dt, 8);
       look[1] += (lookTarget[1] - look[1]) * ease(dt, 8);
 
@@ -1477,7 +1524,13 @@ export default function createPet() {
       if (drinking) {
         aL = aR = -0.95;
         armsFront = true;
+      } else if (pose.k > 0 && act !== 'wave' && !dancing) {
+        const k = pose.k;
+        if (pose.aL != null) aL += (pose.aL - aL) * k;
+        if (pose.aR != null) aR += (pose.aR - aR) * k;
+        if (pose.front && k > 0.5) armsFront = true;
       }
+      const hideR = !drinking && pose.mouth === 'shh' && pose.k > 0.4;
 
       // Travelling: he sinks through a hatch in the floor and pops back up the same way.
       const awayWas = awayP;
@@ -1519,7 +1572,7 @@ export default function createPet() {
       const armC = rgb(mix(c1, c2, 0.35));
       if (!armsFront) {
         arm(g, -1, aL, armC);
-        arm(g, 1, aR, armC);
+        if (!hideR) arm(g, 1, aR, armC);
       }
       const body = g.createRadialGradient(-34, -150, 10, 0, -110, 175);
       body.addColorStop(0, rgb(c0));
@@ -1539,6 +1592,22 @@ export default function createPet() {
       g.beginPath();
       g.arc(-30, -118, 5, 0, TAU);
       g.fill();
+      // a screen's light on his face (laptop, phone) or a film's flicker
+      if (!drinking && pose.k > 0.05 && (pose.eyes === 'screen' || pose.eyes === 'film')) {
+        const film = pose.eyes === 'film';
+        const f = film ? 0.5 + 0.5 * Math.sin(t * 1.7) * Math.sin(t * 4.3 + 1) : 0.85;
+        const col = film ? `${Math.round(150 + 100 * f)},${Math.round(170 + 60 * f)},255` : '130,215,255';
+        const gl = g.createRadialGradient(0, -20, 10, 0, -70, 150);
+        gl.addColorStop(0, `rgba(${col},${0.32 * pose.k * (0.6 + 0.4 * f)})`);
+        gl.addColorStop(1, `rgba(${col},0)`);
+        g.save();
+        droplet(g);
+        g.clip();
+        g.globalCompositeOperation = 'lighter';
+        g.fillStyle = gl;
+        g.fillRect(-120, -260, 240, 270);
+        g.restore();
+      }
       // cheeks
       const blush = act === 'look' || act === 'wink' || partying ? 0.6 : 0.34;
       g.fillStyle = `rgba(255,110,150,${blush + heat * 0.2})`;
@@ -1629,12 +1698,25 @@ export default function createPet() {
         }
       }
 
+      drawGlasses(g, gk, t, pose.eyes === 'screen');
+
       // mouth
       g.strokeStyle = INK;
       g.fillStyle = INK;
       g.lineWidth = 5;
       const my = -72;
-      if (drinking) {
+      const pm = !drinking && pose.k > 0.5 ? pose.mouth : null;
+      if (pm === 'shh') {
+        g.lineWidth = 4;
+        g.beginPath();
+        g.ellipse(-12, my + 2, 5, 5.5, 0, 0, TAU);
+        g.stroke();
+      } else if (pm === 'chew') {
+        const c = Math.abs(Math.sin(t * 11));
+        g.beginPath();
+        g.ellipse(0, my - 2, 9 - c * 2, 3 + c * 5, 0, 0, TAU);
+        g.fill();
+      } else if (drinking) {
         g.beginPath();
         g.ellipse(0, my, sipping ? 5 : 7, sipping ? 5 : 6, 0, 0, TAU);
         g.fill();
@@ -1683,7 +1765,9 @@ export default function createPet() {
       }
 
       // things held in front
-      if (drinking) {
+      if (!drinking && props.shown) {
+        drawProp(g, props, pose, t, dt);
+      } else if (drinking) {
         g.save();
         g.translate(0, -34);
         g.beginPath();
@@ -1718,7 +1802,7 @@ export default function createPet() {
         g.lineTo(1, -38);
         g.stroke();
         g.restore();
-      } else if (mood === 'gaming') {
+      } else if (mood === 'gaming' && !props.shown) {
         g.fillStyle = '#2b2f3d';
         roundRect(g, -46, -46, 92, 38, 18);
         g.fill();
@@ -1745,8 +1829,11 @@ export default function createPet() {
       }
       if (armsFront) {
         arm(g, -1, aL, armC);
-        arm(g, 1, aR, armC);
+        if (!hideR) arm(g, 1, aR, armC);
       }
+      if (!drinking && props.shown === 'brush' && pose.k > 0.3) drawBrush(g, handPos(1, aR), t);
+      drawShh(g, pose, armC);
+      drawPops(g, props, dt, heart);
 
       // hat: bedtime, a fresh unlock, the holiday, your chosen outfit, or a beanie when cold
       let hat = null;
@@ -1755,7 +1842,9 @@ export default function createPet() {
       else if (holiday && holiday.hat) hat = holiday.hat;
       else if (care.outfit) hat = care.outfit;
       else if (cold) hat = 'beanie';
+      if (!hat && props.shown === 'controller' && pose.k > 0.5) hat = 'headphones';
       if (hat) drawHat(g, hat, t);
+      else drawBeret(g, bk);
 
       // umbrella in the raised right hand
       if (umbrellaUp) {
@@ -1939,7 +2028,7 @@ export default function createPet() {
           say = null;
           quiet = 14 + Math.random() * 22;
         }
-      } else if (!urgent && mood !== 'sleep') {
+      } else if (!urgent && mood !== 'sleep' && !(env.doing && (env.doing.quiet || env.doing.flow))) {
         quiet -= dt;
         if (quiet <= 0) speak(pick(chatter(env, mood, ds, care)), 6);
       }
