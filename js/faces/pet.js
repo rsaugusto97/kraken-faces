@@ -1,15 +1,21 @@
 // Drip: a coolant droplet living in your cooler.
 //
 // Mood comes from your PC (hot, busy, gaming, idle), your day (breaks, meetings coming
-// up), the clock (bedtime) and the weather (umbrella, beanie, sunglasses, Santa hat in
-// December). When things are calm Drip has a life of its own: it hops around the tank,
-// waves, dances, winks, chases and pops bubbles, and jumps when the CPU suddenly spikes.
-// Speech bubbles double as a status readout.
+// up), the clock (bedtime), the weather (umbrella, beanie, sunglasses, a snowman when it
+// snows) and how you're looking after yourself: a wellbeing meter that drains while you
+// work and refills on breaks, a break streak that unlocks outfits, and water reminders
+// (see care.js). Holidays bring hats and decorations.
+//
+// There are no numbers on screen. Drip pipes up now and then: a temperature here, the
+// weather there, and he reacts when something changes (a game starts, the CPU spikes,
+// it starts to rain). When things are calm he has a life of his own: he hops around the
+// tank, waves, dances, winks, and chases and pops bubbles.
 
 import { TAU, clamp, ease, fmtDuration, hex, mix, pctStr, rgb, rng, roundRect, tempStr, text, textWidth } from '../util.js';
 import { blockKind, isBreakLike } from '../schedule.js';
 import { describe, weather } from '../weather.js';
-import { chips, sensorChips } from '../ui.js';
+import { pill } from '../ui.js';
+import { TIER_COLOR, isBedtime } from '../care.js';
 
 const BODY = {
   chill: [hex('#a5f5ff'), hex('#3cc4fa'), hex('#1b66d6')],
@@ -17,19 +23,21 @@ const BODY = {
   sleep: [hex('#9cc0ff'), hex('#4479d8'), hex('#213b8c')],
 };
 const INK = '#0b1630';
-const P = 1.06; // pet scale (body is ~260 px tall)
-const OY = 506; // floor line
+const P = 1.3; // pet scale (body is ~320 px tall)
+const OY = 574; // floor line
 const XMIN = 205;
 const XMAX = 435;
+const SNOWMAN_X = 110;
+const DECOR_X = 530;
+const CONFETTI = ['#ff5d73', '#ffd166', '#4fe0a6', '#5ab4ff', '#c9a2ff', '#ff9f43'];
 
-const parseHM = (s) => {
-  const m = String(s || '').match(/^(\d{1,2}):(\d{2})$/);
-  return m ? +m[1] * 60 + +m[2] : null;
+// Top of each hat in Drip's own units (the bare head tip is at -248), so the speech
+// bubble can sit above it, or beside Drip when there's no room.
+const HAT_TOP = {
+  none: -248, nightcap: -268, santa: -282, beanie: -262, party: -336, witch: -324, bunny: -310,
+  hearts: -300, flower: -312, bow: -268, headphones: -232, tophat: -298, crown: -262, wizard: -336,
+  pirate: -270, halo: -294,
 };
-function inWindow(mins, from, to) {
-  if (from == null || to == null || from === to) return false;
-  return from < to ? mins >= from && mins < to : mins >= from || mins < to;
-}
 
 function droplet(g) {
   g.beginPath();
@@ -64,6 +72,16 @@ function heart(g, x, y, s) {
   g.bezierCurveTo(x + s * 0.7, y - s * 1.2, x + s * 1.4, y - s * 0.1, x, y + s * 0.9);
   g.fill();
 }
+function flame(g, x, y, s) {
+  g.beginPath();
+  g.moveTo(x + 0.15 * s, y - 1.7 * s);
+  g.bezierCurveTo(x + 0.35 * s, y - 1.0 * s, x + s, y - 0.75 * s, x + s, y + 0.15 * s);
+  g.arc(x, y + 0.15 * s, s, 0, Math.PI, false);
+  g.bezierCurveTo(x - s, y - 0.35 * s, x - 0.8 * s, y - 0.75 * s, x - 0.6 * s, y - 1.1 * s);
+  g.quadraticCurveTo(x - 0.4 * s, y - 0.55 * s, x - 0.15 * s, y - 0.6 * s);
+  g.quadraticCurveTo(x - 0.15 * s, y - 1.2 * s, x + 0.15 * s, y - 1.7 * s);
+  g.fill();
+}
 function note(g, x, y, s) {
   g.beginPath();
   g.ellipse(x, y, s * 0.55, s * 0.4, -0.4, 0, TAU);
@@ -94,8 +112,10 @@ function wrapLines(g, str, maxW, size, weight) {
     } else cur = tryLine;
   }
   if (cur) lines.push(cur);
-  return lines.slice(0, 2);
+  return lines.slice(0, 3);
 }
+const BUBBLE_SIZE = 25;
+const bubbleHeight = (g, msg, maxW) => wrapLines(g, msg, maxW, BUBBLE_SIZE, 800).length * 31 + 24;
 
 /** Stubby arm. side: -1 left, 1 right. a: radians from straight down, positive = raised outward. */
 function arm(g, side, a, color) {
@@ -112,9 +132,649 @@ function arm(g, side, a, color) {
 }
 const handPos = (side, a) => [side * 84 + Math.sin(a) * side * 40, -82 + Math.cos(a) * 40];
 
+// ---- hats and outfits (Drip's own units, head tip at 0,-248) ----
+
+function headband(g, color) {
+  g.strokeStyle = color;
+  g.lineWidth = 10;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(0, -128, 84, Math.PI * 1.2, Math.PI * 1.8);
+  g.stroke();
+}
+
+function drawHat(g, kind, t) {
+  g.save();
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  switch (kind) {
+    case 'nightcap':
+      g.fillStyle = '#5b6ee8';
+      g.beginPath();
+      g.moveTo(-56, -182);
+      g.quadraticCurveTo(-10, -300, 70, -250);
+      g.quadraticCurveTo(30, -235, 56, -182);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = 'rgba(255,255,255,0.35)';
+      g.lineWidth = 6;
+      for (const k of [0.35, 0.6]) {
+        g.beginPath();
+        g.moveTo(-56 + 40 * k, -182 - 80 * k);
+        g.lineTo(56 - 10 * k, -182 - 40 * k);
+        g.stroke();
+      }
+      g.fillStyle = '#eef2ff';
+      roundRect(g, -64, -196, 128, 22, 11);
+      g.fill();
+      g.beginPath();
+      g.arc(74, -250, 12, 0, TAU);
+      g.fill();
+      break;
+    case 'santa':
+      g.fillStyle = '#e53945';
+      g.beginPath();
+      g.moveTo(-58, -182);
+      g.quadraticCurveTo(-6, -310, 64, -268);
+      g.quadraticCurveTo(26, -246, 58, -182);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#ffffff';
+      roundRect(g, -66, -198, 132, 26, 13);
+      g.fill();
+      g.beginPath();
+      g.arc(68 + Math.sin(t * 2) * 2, -266, 14, 0, TAU);
+      g.fill();
+      break;
+    case 'beanie':
+      g.fillStyle = '#ef4444';
+      g.beginPath();
+      g.moveTo(-60, -176);
+      g.quadraticCurveTo(0, -306, 60, -176);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#fecaca';
+      roundRect(g, -66, -190, 132, 22, 11);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(0, -246, 14, 0, TAU);
+      g.fill();
+      break;
+    case 'party': {
+      g.rotate(0.12);
+      g.beginPath();
+      g.moveTo(-46, -190);
+      g.lineTo(0, -318);
+      g.lineTo(46, -190);
+      g.closePath();
+      const gr = g.createLinearGradient(-46, 0, 46, 0);
+      gr.addColorStop(0, '#ff5da2');
+      gr.addColorStop(1, '#ff9f43');
+      g.fillStyle = gr;
+      g.fill();
+      g.save();
+      g.clip();
+      g.fillStyle = 'rgba(255,255,255,0.8)';
+      for (let i = 0; i < 4; i++) {
+        const yy = -300 + i * 30;
+        g.beginPath();
+        g.moveTo(-60, yy + 18);
+        g.lineTo(60, yy - 6);
+        g.lineTo(60, yy + 4);
+        g.lineTo(-60, yy + 28);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+      g.fillStyle = '#ffe066';
+      g.beginPath();
+      g.arc(Math.sin(t * 5) * 2, -322, 13, 0, TAU);
+      g.fill();
+      g.fillStyle = '#7c5cff';
+      roundRect(g, -52, -200, 104, 16, 8);
+      g.fill();
+      break;
+    }
+    case 'witch': {
+      g.beginPath();
+      g.moveTo(-44, -192);
+      g.quadraticCurveTo(-24, -252, -2, -292);
+      g.quadraticCurveTo(26, -322, 60, -302 + Math.sin(t * 2) * 3);
+      g.quadraticCurveTo(30, -298, 18, -276);
+      g.quadraticCurveTo(34, -234, 44, -192);
+      g.closePath();
+      g.fillStyle = '#4c2a85';
+      g.fill();
+      g.save();
+      g.clip();
+      g.fillStyle = '#ff9f1c';
+      g.fillRect(-60, -224, 120, 15);
+      g.restore();
+      g.strokeStyle = '#ffd166';
+      g.lineWidth = 3;
+      g.strokeRect(-9, -226, 18, 19);
+      g.fillStyle = '#2d1a4a';
+      g.beginPath();
+      g.ellipse(0, -190, 82, 15, 0, 0, TAU);
+      g.fill();
+      break;
+    }
+    case 'bunny':
+      for (const sd of [-1, 1]) {
+        g.save();
+        g.translate(sd * 26, -206);
+        g.rotate(sd * (0.22 + Math.sin(t * 2.2 + sd) * 0.05));
+        g.fillStyle = '#f7f3ff';
+        g.beginPath();
+        g.ellipse(0, -50, 18, 52, 0, 0, TAU);
+        g.fill();
+        g.fillStyle = '#ffb3c8';
+        g.beginPath();
+        g.ellipse(0, -48, 8, 38, 0, 0, TAU);
+        g.fill();
+        g.restore();
+      }
+      headband(g, '#ff8fb3');
+      break;
+    case 'hearts':
+      headband(g, '#ff4f7b');
+      for (const sd of [-1, 1]) {
+        const b = Math.sin(t * 3 + sd) * 5;
+        g.strokeStyle = '#ffd1dc';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(sd * 24, -208);
+        for (let i = 1; i <= 6; i++) g.lineTo(sd * (24 + i * 2) + (i % 2 ? 6 : -6), -208 - i * 11 + (b * i) / 6);
+        g.stroke();
+        g.fillStyle = '#ff4f7b';
+        heart(g, sd * 38, -284 + b, 15);
+      }
+      break;
+    case 'flower':
+      g.translate(14, -236);
+      g.rotate(0.25 + Math.sin(t * 1.8) * 0.06);
+      g.strokeStyle = '#3fb07f';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.quadraticCurveTo(-4, -26, 0, -50);
+      g.stroke();
+      g.fillStyle = '#4cc38a';
+      g.beginPath();
+      g.ellipse(8, -22, 10, 5, -0.6, 0, TAU);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU;
+        g.beginPath();
+        g.ellipse(Math.cos(a) * 13, -58 + Math.sin(a) * 13, 9, 5, a, 0, TAU);
+        g.fill();
+      }
+      g.fillStyle = '#ffcc33';
+      g.beginPath();
+      g.arc(0, -58, 8, 0, TAU);
+      g.fill();
+      break;
+    case 'bow':
+      g.translate(0, -238);
+      g.rotate(-0.12);
+      for (const sd of [-1, 1]) {
+        g.fillStyle = '#ff6fae';
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.quadraticCurveTo(sd * 30, -30, sd * 44, -6);
+        g.quadraticCurveTo(sd * 40, 22, 0, 0);
+        g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.35)';
+        g.beginPath();
+        g.ellipse(sd * 26, -10, 7, 4, sd * 0.4, 0, TAU);
+        g.fill();
+      }
+      g.fillStyle = '#ff4f9a';
+      roundRect(g, -10, -10, 20, 20, 7);
+      g.fill();
+      break;
+    case 'headphones':
+      g.strokeStyle = '#2b2f3d';
+      g.lineWidth = 12;
+      g.beginPath();
+      g.arc(0, -120, 104, Math.PI * 1.06, Math.PI * 1.94);
+      g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.18)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(0, -120, 100, Math.PI * 1.2, Math.PI * 1.45);
+      g.stroke();
+      for (const sd of [-1, 1]) {
+        g.fillStyle = '#2b2f3d';
+        roundRect(g, sd * 98 - 16, -152, 32, 60, 14);
+        g.fill();
+        g.fillStyle = '#ff5d73';
+        roundRect(g, sd * 98 - 10, -144, 20, 44, 9);
+        g.fill();
+      }
+      break;
+    case 'tophat':
+      g.rotate(-0.08);
+      g.fillStyle = '#23263a';
+      roundRect(g, -38, -292, 76, 100, 8);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.08)';
+      g.fillRect(-28, -284, 8, 70);
+      g.fillStyle = '#e53945';
+      g.fillRect(-38, -220, 76, 14);
+      g.fillStyle = '#1a1c2a';
+      g.beginPath();
+      g.ellipse(0, -194, 64, 12, 0, 0, TAU);
+      g.fill();
+      break;
+    case 'crown': {
+      const gr = g.createLinearGradient(0, -256, 0, -186);
+      gr.addColorStop(0, '#fff1a8');
+      gr.addColorStop(1, '#f5b301');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(-50, -186);
+      g.lineTo(-56, -240);
+      g.lineTo(-28, -212);
+      g.lineTo(0, -254);
+      g.lineTo(28, -212);
+      g.lineTo(56, -240);
+      g.lineTo(50, -186);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = '#c98a00';
+      g.lineWidth = 3;
+      g.stroke();
+      g.fillStyle = '#fff1a8';
+      for (const [px, py] of [[-56, -242], [0, -256], [56, -242]]) {
+        g.beginPath();
+        g.arc(px, py, 6, 0, TAU);
+        g.fill();
+      }
+      for (const [px, py, c] of [[-28, -198, '#ff4d6d'], [0, -200, '#4d9bff'], [28, -198, '#3ddc97']]) {
+        g.fillStyle = c;
+        g.beginPath();
+        g.arc(px, py, 6.5, 0, TAU);
+        g.fill();
+      }
+      break;
+    }
+    case 'wizard':
+      g.fillStyle = '#3b5bdb';
+      g.beginPath();
+      g.moveTo(-46, -192);
+      g.quadraticCurveTo(-18, -280, 8, -334);
+      g.quadraticCurveTo(22, -270, 46, -192);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#ffe066';
+      star(g, -12, -232, 10, 0.2);
+      g.fill();
+      star(g, 12, -266, 7, -0.3 + Math.sin(t * 2) * 0.2);
+      g.fill();
+      star(g, 18, -210, 6);
+      g.fill();
+      g.fillStyle = '#2c46b8';
+      g.beginPath();
+      g.ellipse(0, -190, 80, 14, 0, 0, TAU);
+      g.fill();
+      break;
+    case 'pirate':
+      g.fillStyle = '#1f2030';
+      g.beginPath();
+      g.moveTo(-84, -198);
+      g.quadraticCurveTo(-64, -220, -42, -212);
+      g.quadraticCurveTo(-30, -266, 0, -268);
+      g.quadraticCurveTo(30, -266, 42, -212);
+      g.quadraticCurveTo(64, -220, 84, -198);
+      g.quadraticCurveTo(0, -168, -84, -198);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = '#e9b949';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.moveTo(-84, -198);
+      g.quadraticCurveTo(0, -168, 84, -198);
+      g.stroke();
+      g.strokeStyle = '#f5f5f5';
+      g.lineWidth = 3.5;
+      g.beginPath();
+      g.moveTo(-15, -246);
+      g.lineTo(15, -216);
+      g.moveTo(15, -246);
+      g.lineTo(-15, -216);
+      g.stroke();
+      g.fillStyle = '#f5f5f5';
+      g.beginPath();
+      g.arc(0, -234, 11, 0, TAU);
+      g.fill();
+      g.fillRect(-6, -226, 12, 7);
+      g.fillStyle = '#1f2030';
+      for (const sd of [-1, 1]) {
+        g.beginPath();
+        g.arc(sd * 4, -235, 3, 0, TAU);
+        g.fill();
+      }
+      break;
+    case 'halo': {
+      const y = -274 + Math.sin(t * 2) * 4;
+      g.shadowColor = '#ffe680';
+      g.shadowBlur = 20;
+      g.strokeStyle = '#ffd84a';
+      g.lineWidth = 8;
+      g.beginPath();
+      g.ellipse(0, y, 50, 13, 0, 0, TAU);
+      g.stroke();
+      g.shadowBlur = 0;
+      g.fillStyle = '#fff6c2';
+      sparkle(g, 60, y - 16 + Math.sin(t * 3) * 3, 7);
+      sparkle(g, -58, y + 6, 5);
+      break;
+    }
+    default:
+      break;
+  }
+  g.restore();
+}
+
+// ---- tank decorations (drawn around a base point on the floor) ----
+
+function drawSnowman(g, x, y, p, t) {
+  if (p <= 0.01) return;
+  const seg = (a, b) => clamp((p - a) / (b - a));
+  const balls = [[y - 30, 34 * seg(0, 0.35)], [y - 80, 25 * seg(0.35, 0.65)], [y - 118, 18 * seg(0.65, 0.85)]];
+  const d = seg(0.85, 1);
+  const hy = y - 118;
+  g.save();
+  g.fillStyle = 'rgba(0,20,40,0.22)';
+  g.beginPath();
+  g.ellipse(x, y + 2, 42 * seg(0, 0.35), 8, 0, 0, TAU);
+  g.fill();
+  if (d > 0) {
+    // twig arms, behind the body
+    g.globalAlpha = d;
+    g.strokeStyle = '#7a4b2a';
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    const cy = y - 80;
+    g.beginPath();
+    g.moveTo(x - 20, cy - 4);
+    g.lineTo(x - 50, cy - 26);
+    g.moveTo(x - 42, cy - 20);
+    g.lineTo(x - 48, cy - 34);
+    g.moveTo(x + 20, cy - 4);
+    g.lineTo(x + 50, cy - 22 + Math.sin(t * 2) * 3);
+    g.moveTo(x + 42, cy - 17);
+    g.lineTo(x + 52, cy - 30);
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+  for (const [cy, r] of balls) {
+    if (r < 1) continue;
+    const gr = g.createRadialGradient(x - r * 0.35, cy - r * 0.4, r * 0.1, x, cy, r);
+    gr.addColorStop(0, '#ffffff');
+    gr.addColorStop(1, '#c4d8ef');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(x, cy, r, 0, TAU);
+    g.fill();
+  }
+  if (d > 0) {
+    g.globalAlpha = d;
+    g.fillStyle = '#1b1f2a';
+    for (const sd of [-1, 1]) {
+      g.beginPath();
+      g.arc(x + sd * 6, hy - 4, 2.6, 0, TAU);
+      g.fill();
+    }
+    for (let i = -2; i <= 2; i++) {
+      g.beginPath();
+      g.arc(x + i * 4.5, hy + 6 + (4 - i * i) * 0.5, 1.6, 0, TAU);
+      g.fill();
+    }
+    for (const by of [y - 92, y - 80, y - 68]) {
+      g.beginPath();
+      g.arc(x, by, 3, 0, TAU);
+      g.fill();
+    }
+    g.fillStyle = '#ff8c1a';
+    g.beginPath();
+    g.moveTo(x, hy - 1);
+    g.lineTo(x + 17, hy + 2);
+    g.lineTo(x, hy + 4);
+    g.fill();
+    g.fillStyle = '#e53945';
+    roundRect(g, x - 19, hy + 13, 38, 9, 4);
+    g.fill();
+    roundRect(g, x + 6, hy + 16, 9, 24, 4);
+    g.fill();
+    if (d > 0.5) {
+      g.fillStyle = '#1b1f2a';
+      roundRect(g, x - 12, hy - 40, 24, 26, 3);
+      g.fill();
+      g.beginPath();
+      g.ellipse(x, hy - 15, 20, 4.5, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = '#e53945';
+      g.fillRect(x - 12, hy - 21, 24, 4);
+    }
+    g.globalAlpha = 1;
+  }
+  g.restore();
+}
+
+function drawTree(g, t) {
+  g.fillStyle = '#7a4b2a';
+  g.fillRect(-8, -22, 16, 22);
+  for (const [top, bot, hw] of [[-118, -72, 30], [-92, -44, 40], [-66, -16, 50]]) {
+    g.fillStyle = '#2f9e5b';
+    g.beginPath();
+    g.moveTo(0, top);
+    g.quadraticCurveTo(hw * 0.4, (top + bot) / 2, hw, bot);
+    g.quadraticCurveTo(0, bot + 8, -hw, bot);
+    g.quadraticCurveTo(-hw * 0.4, (top + bot) / 2, 0, top);
+    g.fill();
+  }
+  const lights = [[-12, -84], [10, -80], [-22, -56], [4, -54], [24, -50], [-34, -28], [-8, -26], [18, -24], [38, -22]];
+  lights.forEach(([dx, dy], i) => {
+    const on = (Math.sin(t * 3 + i * 1.7) + 1) / 2;
+    g.globalAlpha = 0.45 + on * 0.55;
+    g.fillStyle = CONFETTI[i % CONFETTI.length];
+    g.beginPath();
+    g.arc(dx, dy, 4.5, 0, TAU);
+    g.fill();
+  });
+  g.globalAlpha = 1;
+  g.save();
+  g.shadowColor = '#ffe066';
+  g.shadowBlur = 14 + Math.sin(t * 3) * 6;
+  g.fillStyle = '#ffe066';
+  star(g, 0, -124, 14, Math.sin(t) * 0.1);
+  g.fill();
+  g.restore();
+}
+
+function drawPumpkin(g, t) {
+  const cy = -30;
+  const flick = 0.75 + Math.sin(t * 9) * 0.12 + Math.sin(t * 23) * 0.08;
+  g.save();
+  g.shadowColor = `rgba(255,170,40,${0.55 * flick})`;
+  g.shadowBlur = 34;
+  g.fillStyle = '#ff8c1a';
+  for (const [dx, rx] of [[-18, 24], [18, 24], [0, 26]]) {
+    g.beginPath();
+    g.ellipse(dx, cy, rx, 30, 0, 0, TAU);
+    g.fill();
+  }
+  g.restore();
+  g.strokeStyle = 'rgba(160,60,0,0.45)';
+  g.lineWidth = 2.5;
+  for (const dx of [-12, 12]) {
+    g.beginPath();
+    g.ellipse(dx, cy, 10, 29, 0, 0, TAU);
+    g.stroke();
+  }
+  g.fillStyle = '#3f7d2a';
+  g.fillRect(-3, cy - 40, 7, 13);
+  g.fillStyle = `rgba(255,224,102,${flick})`;
+  g.beginPath();
+  for (const sd of [-1, 1]) {
+    g.moveTo(sd * 18, cy - 2);
+    g.lineTo(sd * 7, cy - 2);
+    g.lineTo(sd * 12, cy - 13);
+    g.closePath();
+  }
+  g.fill();
+  g.beginPath();
+  g.moveTo(-19, cy + 6);
+  g.lineTo(-11, cy + 11);
+  g.lineTo(-5, cy + 6);
+  g.lineTo(0, cy + 12);
+  g.lineTo(5, cy + 6);
+  g.lineTo(11, cy + 11);
+  g.lineTo(19, cy + 6);
+  g.quadraticCurveTo(0, cy + 24, -19, cy + 6);
+  g.fill();
+}
+
+function drawCake(g, t) {
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  g.beginPath();
+  g.ellipse(0, -2, 52, 8, 0, 0, TAU);
+  g.fill();
+  g.fillStyle = '#ff9ec7';
+  roundRect(g, -40, -46, 80, 44, 8);
+  g.fill();
+  g.fillStyle = '#fff4f9';
+  roundRect(g, -40, -50, 80, 14, 7);
+  g.fill();
+  for (let i = 0; i < 5; i++) {
+    g.beginPath();
+    g.ellipse(-30 + i * 15, -36, 5, 8, 0, 0, TAU);
+    g.fill();
+  }
+  CONFETTI.forEach((c, i) => {
+    g.fillStyle = c;
+    g.fillRect(-30 + i * 12, -22 + (i % 2) * 8, 5, 2.5);
+  });
+  g.fillStyle = '#fff0f6';
+  roundRect(g, -26, -82, 52, 34, 7);
+  g.fill();
+  g.fillStyle = '#ff6fae';
+  roundRect(g, -26, -84, 52, 9, 4);
+  g.fill();
+  [-14, 0, 14].forEach((cx, i) => {
+    g.fillStyle = ['#5ab4ff', '#ffd166', '#4fe0a6'][i];
+    g.fillRect(cx - 3, -104, 6, 22);
+    g.save();
+    g.shadowColor = '#ffb703';
+    g.shadowBlur = 12;
+    g.fillStyle = '#ffcf4a';
+    g.beginPath();
+    g.ellipse(cx + Math.sin(t * 8 + i) * 1.2, -111, 3.6, 6.5 + Math.sin(t * 11 + i), 0, 0, TAU);
+    g.fill();
+    g.restore();
+  });
+}
+
+function drawEgg(g, t) {
+  g.rotate(Math.sin(t * 1.5) * 0.06);
+  g.beginPath();
+  g.ellipse(0, -36, 27, 36, 0, 0, TAU);
+  const gr = g.createLinearGradient(0, -72, 0, 0);
+  gr.addColorStop(0, '#d8b8ff');
+  gr.addColorStop(1, '#7ea6ff');
+  g.fillStyle = gr;
+  g.fill();
+  g.save();
+  g.clip();
+  g.fillStyle = '#ffd166';
+  g.beginPath();
+  g.moveTo(-30, -44);
+  for (let i = 0; i <= 8; i++) g.lineTo(-30 + i * 7.5, i % 2 ? -36 : -46);
+  g.lineTo(30, -30);
+  for (let i = 8; i >= 0; i--) g.lineTo(-30 + i * 7.5, i % 2 ? -26 : -36);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#ff8fb3';
+  for (let i = -2; i <= 2; i++) {
+    g.beginPath();
+    g.arc(i * 10, -14, 3.2, 0, TAU);
+    g.fill();
+  }
+  g.restore();
+}
+
+function drawBat(g, x, y, f) {
+  g.fillStyle = '#1b1030';
+  g.beginPath();
+  g.ellipse(x, y, 7, 9, 0, 0, TAU);
+  g.fill();
+  for (const sd of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(x + sd * 5, y - 2);
+    g.quadraticCurveTo(x + sd * 18, y - 14 - f * 10, x + sd * 30, y - 6 - f * 12);
+    g.lineTo(x + sd * 24, y + 2 - f * 4);
+    g.lineTo(x + sd * 16, y - 1 - f * 3);
+    g.lineTo(x + sd * 10, y + 5);
+    g.closePath();
+    g.fill();
+    g.beginPath();
+    g.moveTo(x + sd * 2, y - 7);
+    g.lineTo(x + sd * 6, y - 14);
+    g.lineTo(x + sd * 6, y - 6);
+    g.fill();
+  }
+  g.fillStyle = '#ffd166';
+  for (const sd of [-1, 1]) {
+    g.beginPath();
+    g.arc(x + sd * 2.6, y - 2, 1.4, 0, TAU);
+    g.fill();
+  }
+}
+
+/** Wellbeing meter and streak, top of the tank. */
+function drawHud(g, care, t, alpha) {
+  const num = String(care.streak);
+  const nw = textWidth(g, num, 22, 900);
+  const w = 186 + nw + 18;
+  const h = 40;
+  const x0 = 320 - w / 2;
+  const y = 44;
+  const cy = y + h / 2;
+  const col = TIER_COLOR[care.tier];
+  g.save();
+  g.globalAlpha = alpha;
+  pill(g, x0, y, w, h, { fill: 'rgba(4,14,32,0.5)', stroke: 'rgba(255,255,255,0.12)' });
+  const beat = care.tier === 'sad' ? 1 + Math.max(0, Math.sin(t * 6)) * 0.16 : 1 + Math.max(0, Math.sin(t * 2.4)) * 0.05;
+  g.fillStyle = col;
+  heart(g, x0 + 26, cy + 1, 10 * beat);
+  const bx = x0 + 46;
+  const bw = 102;
+  roundRect(g, bx, cy - 6, bw, 12, 6);
+  g.fillStyle = 'rgba(255,255,255,0.14)';
+  g.fill();
+  roundRect(g, bx, cy - 6, Math.max(12, bw * care.mood), 12, 6);
+  g.fillStyle = col;
+  g.fill();
+  const fx0 = x0 + 174;
+  const lit = care.streak > 0;
+  g.fillStyle = lit ? '#ff8a3c' : 'rgba(255,255,255,0.3)';
+  flame(g, fx0, cy + 1, 9 * (lit ? 1 + Math.sin(t * 9) * 0.05 : 1));
+  if (lit) {
+    g.fillStyle = '#ffd166';
+    flame(g, fx0, cy + 5, 4.5);
+  }
+  text(g, num, fx0 + 16, cy + 8, { size: 22, weight: 900, align: 'left' });
+  g.restore();
+}
+
 export default function createPet() {
   const R = rng(99);
   const bubbles = Array.from({ length: 24 }, () => ({ x: 40 + R() * 560, y: R() * 640, r: 2 + R() * 6, s: 0.6 + R() * 0.8, ph: R() * TAU }));
+  const flakes = Array.from({ length: 46 }, () => ({ x: R() * 640, y: R() * 640, r: 1.6 + R() * 3.2, s: 0.5 + R() * 0.9, ph: R() * TAU }));
   const weeds = [
     { x: 78, h: 120, n: 3, c: '#2f9e7a' },
     { x: 566, h: 140, n: 3, c: '#2a8f8a' },
@@ -128,147 +788,222 @@ export default function createPet() {
   let facing = 0; // -1..1 eyes direction
   let blinkT = 2;
   let blink = 0;
-  let look = [0, 0];
+  const look = [0, 0];
   let lookTarget = [0, 0];
   let lookT = 1;
   let heat = 0;
   let sleepy = 0;
+  let snowCover = 0;
   let action = null; // { name, t, dur, ... }
   let actionTimer = 3;
-  let msgIndex = 0;
-  let msgClock = 0;
-  let bubbleA = 0;
-  let lastMsg = '';
   let loadAvg = null;
   let wasHot = false;
   let relief = 0;
+  let xmin = XMIN;
+  let xmax = XMAX;
   const fx = []; // floating effects: z, heart, note, bang, dust, pop
   const sweat = [];
+  const confetti = [];
+  const floaters = []; // hearts drifting up on Valentine's
   let sweatTimer = 0;
   let zTimer = 0;
   let noteTimer = 0;
+  let puffTimer = 0;
+  let floatTimer = 0;
+  let confettiAcc = 0;
   let toy = null; // bubble Drip chases
 
+  // talking: Drip pipes up now and then, and right away when something changes
+  let say = null; // { text, left }
+  let quiet = 3;
+  let lastLine = '';
+  let prevMood = null;
+  let prevSky = null;
+  let lastTemp = null;
+  let tempClock = 0;
+  let bubbleA = 0;
+  let shownMsg = '';
+  let bubbleSide = 0;
+
+  function speak(line, secs = 6) {
+    if (!line) return;
+    say = { text: line, left: secs };
+    lastLine = line;
+  }
+
   function chooseMood(env) {
-    const { sys, settings, now } = env;
+    const { sys, settings } = env;
     const cfg = settings.pet;
-    const mins = now.getHours() * 60 + now.getMinutes();
     const hotLimit = cfg.hot ?? 80;
     const hot = (sys.cpuTemp ?? 0) >= hotLimit || (sys.gpuTemp ?? 0) >= hotLimit + 3;
     const gaming = (sys.gpuLoad ?? 0) >= 0.6;
     const busy = (sys.cpuLoad ?? 0) >= 0.6;
-    const asleep = inWindow(mins, parseHM(cfg.sleepFrom), parseHM(cfg.sleepTo));
     const ds = env.dayStatus;
     const onBreak = ds.state === 'during' && isBreakLike(ds.current.label);
     if (hot) return { mood: 'hot', ds };
     if (gaming) return { mood: 'gaming', ds };
     if (busy) return { mood: 'busy', ds };
-    if (asleep) return { mood: 'sleep', ds };
+    if (isBedtime(env.now, cfg) && !settings._demo) return { mood: 'sleep', ds }; // the preview's Try it buttons keep him awake
     if (onBreak) return { mood: 'stretch', ds };
+    if (env.care.tier === 'sad') return { mood: 'tired', ds };
     if (sys.idleSeconds > 15 * 60) return { mood: 'drowsy', ds };
     return { mood: 'chill', ds };
   }
 
-  function messages(env, mood, ds) {
-    const { sys, settings, now } = env;
+  /** Things that can't wait: shown for as long as they're true. */
+  function urgentLine(env, mood, ds, care, drinking, partying) {
+    const { sys, settings, t } = env;
     const u = settings.units;
-    const w = weather.data;
-    if (mood === 'hot') return { urgent: true, list: [`Toasty! CPU ${tempStr(sys.cpuTemp, u)}${sys.gpuTemp != null ? `, GPU ${tempStr(sys.gpuTemp, u)}` : ''}`] };
-    if (relief > 0) return { urgent: true, list: ['Phew, cooling down…'] };
+    if (mood === 'hot') return `Toasty! CPU ${tempStr(sys.cpuTemp, u)}${sys.gpuTemp != null ? `, GPU ${tempStr(sys.gpuTemp, u)}` : ''}`;
+    if (drinking) return 'Water time! Have a sip with me';
+    if (partying) return `New outfit unlocked: ${care.party.name}!`;
+    if (relief > 0) return 'Phew, cooling down…';
     if (ds.state === 'during' && ds.nextBlock && blockKind(ds.nextBlock.label) === 'meeting' && ds.left <= ds.warn) {
-      return { urgent: true, list: [`${ds.nextBlock.label} in ${fmtDuration(ds.left)}!`] };
+      return `${ds.nextBlock.label} in ${fmtDuration(ds.left)}!`;
     }
-    if (mood === 'stretch') return { urgent: true, list: [`${ds.current.label}! Stand up and stretch`] };
-    if (mood === 'sleep') return { urgent: false, list: [] };
-    const list = [];
-    const h = now.getHours();
-    if (mood === 'gaming') list.push(`GG! GPU ${pctStr(sys.gpuLoad)} · ${tempStr(sys.gpuTemp, u)}`);
-    if (mood === 'busy') list.push(`Crunching… CPU ${pctStr(sys.cpuLoad)}`);
-    if (sys.cpuTemp != null) list.push(`CPU ${tempStr(sys.cpuTemp, u)} · ${mood === 'chill' ? 'all chill' : pctStr(sys.cpuLoad) + ' load'}`);
-    if (ds.state === 'during') list.push(`${fmtDuration(ds.left)} left of ${ds.current.label}`);
-    if (w) {
-      const d = describe(w.code);
-      list.push(`${tempStr(w.temp, u)} and ${d.text.toLowerCase()} outside`);
-      const rainSoon = (w.hours || []).filter((x) => x.t > Date.now()).slice(0, 3).some((x) => x.pop >= 60);
-      if (rainSoon && d.kind !== 'rain' && d.kind !== 'storm') list.push('Rain soon. Grab an umbrella!');
-    }
-    if (sys.ramPct != null && sys.ramPct > 0.8) list.push(`RAM ${pctStr(sys.ramPct)} full. So many tabs!`);
-    if (mood === 'drowsy') list.push('So quiet in here…');
-    if (h >= 5 && h < 11) list.push('Good morning!');
-    if (h >= 22 || h < 2) list.push('Getting late… bed soon?');
-    if (ds.state === 'after') list.push('Work’s done. Nice job today!');
-    return { urgent: false, list };
+    if (mood === 'stretch' && t % 24 < 9) return `${ds.current.label}! Stand up and stretch`;
+    return null;
   }
 
-  function startAction(mood, sysLoad) {
-    const calm = mood === 'chill' || mood === 'drowsy';
+  /** Things Drip might mention when he feels like chatting, with how keen he is on each. */
+  function chatter(env, mood, ds, care) {
+    const { sys, settings, now } = env;
+    const u = settings.units;
+    const out = [];
+    const add = (line, weight = 1) => out.push([line, weight]);
+    if (care.holiday && care.holiday.hello) add(care.holiday.hello, 3);
+    if (mood === 'tired') add('Over 2 hours without a break. Stretch with me?', 6);
+    else if (care.tier === 'tired') add('Break soon? We’ve been at it a while', 3);
+    if (mood === 'gaming') add(`GPU’s at ${tempStr(sys.gpuTemp, u)} and working hard. GG!`, 2);
+    if (mood === 'busy') add(`Crunching away… CPU ${pctStr(sys.cpuLoad)} busy`, 2);
+    if (sys.cpuTemp != null) {
+      const c = sys.cpuTemp;
+      add(c < 50 ? `Nice and cool in here. CPU ${tempStr(c, u)}` : c < 68 ? `CPU’s at ${tempStr(c, u)}. Comfy` : `Getting warm! CPU ${tempStr(c, u)}`, 0.8);
+    }
+    if (sys.liquidTemp != null) add(`My water’s ${tempStr(sys.liquidTemp, u)}. Lovely`, 0.4);
+    if (ds.state === 'during') add(`${fmtDuration(ds.left)} left of ${ds.current.label}`, 1);
+    const w = weather.data;
+    if (w) {
+      const d = describe(w.code);
+      add(`${tempStr(w.temp, u)} and ${d.text.toLowerCase()} outside`, 1);
+      const rainSoon = (w.hours || []).filter((h) => h.t > Date.now()).slice(0, 3).some((h) => h.pop >= 60);
+      if (rainSoon && d.kind !== 'rain' && d.kind !== 'storm') add('Rain soon. Grab an umbrella!', 2);
+    }
+    if (sys.ramPct != null && sys.ramPct > 0.8) add(`RAM ${pctStr(sys.ramPct)} full. So many tabs!`, 1);
+    if (care.streak >= 2 && care.tier === 'happy') add(`${care.streak}-day break streak!`, 1);
+    if (care.snowing && care.snowman < 1) add('Building a snowman!', 2);
+    else if (care.snowman >= 1) add('Meet my snowman!', 1.5);
+    if (mood === 'drowsy') add('So quiet in here…', 1.5);
+    const h = now.getHours();
+    if (h >= 5 && h < 11) add('Good morning!', 1);
+    if (h >= 22 || h < 2) add('Getting late… bed soon?', 1.5);
+    if (ds.state === 'after') add('Work’s done. Nice job today!', 1);
+    add('Blub blub!', 0.4);
+    add('I like it in here', 0.3);
+    return out;
+  }
+
+  function pick(pool) {
+    const options = pool.filter(([line]) => line !== lastLine);
+    const total = options.reduce((a, [, w]) => a + w, 0);
+    let r = Math.random() * total;
+    for (const [line, w] of options) {
+      r -= w;
+      if (r <= 0) return line;
+    }
+    return options.length ? options[options.length - 1][0] : '';
+  }
+
+  function startAction(mood, care) {
+    const calm = mood === 'chill' || mood === 'drowsy' || mood === 'tired';
     if (!calm) return;
-    const pool = mood === 'drowsy' ? ['yawn', 'hop', 'yawn'] : ['hop', 'hop', 'wave', 'dance', 'bubble', 'look', 'wink'];
+    let pool = ['hop', 'hop', 'wave', 'dance', 'bubble', 'look', 'wink'];
+    if (mood === 'drowsy') pool = ['yawn', 'hop', 'yawn'];
+    if (mood === 'tired') pool = ['yawn'];
+    else if (care.snowing && care.snowman < 1) pool = ['build', 'build', 'build', 'hop', 'wave'];
     const name = pool[Math.floor(Math.random() * pool.length)];
     if (name === 'hop') {
-      let to = XMIN + Math.random() * (XMAX - XMIN);
-      if (Math.abs(to - x) < 60) to = x > 320 ? XMIN + 20 : XMAX - 20;
+      let to = xmin + Math.random() * (xmax - xmin);
+      if (Math.abs(to - x) < 60) to = x > (xmin + xmax) / 2 ? xmin + 20 : xmax - 20;
       hopTarget = to;
       action = { name, t: 0, dur: 99 };
+    } else if (name === 'build') {
+      if (x > xmin + 20) {
+        hopTarget = xmin;
+        action = { name: 'hop', t: 0, dur: 99, next: 'build' };
+      } else action = { name, t: 0, dur: 4.5 };
     } else if (name === 'bubble') {
       const side = x > 320 ? -1 : 1;
-      toy = { x: x + side * 70, y: 600, r: 16, popped: false };
+      toy = { x: x + side * 92, y: 650, r: 18, popped: false };
       action = { name, t: 0, dur: 99 };
     } else {
       const dur = { wave: 2.6, dance: 3.6, look: 2.4, wink: 1.6, yawn: 2.6 }[name];
       action = { name, t: 0, dur };
-      if (name === 'wink' || name === 'look') fx.push({ k: 'heart', x: x + 70, y: OY - 250, a: 1, v: 30 });
+      if (name === 'wink' || name === 'look') fx.push({ k: 'heart', x: x + 66 * P, y: OY - 236 * P, a: 1, v: 30 });
     }
   }
 
-  function drawBubble(g, msg, alpha, bx, bottom, maxW, side = 0) {
+  function drawBubble(g, msg, alpha, bx, bottom, maxW, side = 0, right = 594) {
     if (alpha <= 0.01 || !msg) return;
-    const size = 24;
+    const size = BUBBLE_SIZE;
     const lines = wrapLines(g, msg, maxW, size, 800);
     const w = Math.max(...lines.map((l) => textWidth(g, l, size, 800))) + 44;
-    const h = lines.length * 30 + 24;
-    // side bubbles (when the umbrella is up) sit beside Drip instead of above
-    const want = side ? bx + side * (w / 2 + 70) : bx;
+    const h = lines.length * 31 + 24;
+    // side bubbles sit beside Drip instead of above (umbrella up, or a tall hat)
+    const want = side ? bx + side * (w / 2 + 84) : bx;
     const cx = side
-      ? clamp(want, 42 + w / 2, 598 - w / 2)
+      ? clamp(want, 46 + w / 2, right - w / 2)
       : clamp(want, Math.min(320, 110 + w / 2), Math.max(320, 530 - w / 2));
     const xx = cx - w / 2;
     const y = bottom - h;
-    bx = clamp(bx, xx + 30, xx + w - 30); // keep the tail under the bubble
+    const tail = clamp(side ? cx - side * (w / 2 - 34) : bx, xx + 30, xx + w - 30);
     g.save();
     g.globalAlpha = alpha;
     const sc = 0.9 + 0.1 * alpha;
-    g.translate(bx, bottom + 12);
+    g.translate(tail, bottom + 12);
     g.scale(sc, sc);
-    g.translate(-bx, -(bottom + 12));
+    g.translate(-tail, -(bottom + 12));
     g.fillStyle = 'rgba(255,255,255,0.97)';
     g.shadowColor = 'rgba(0,10,30,0.35)';
     g.shadowBlur = 18;
     roundRect(g, xx, y, w, h, 22);
     g.fill();
     g.beginPath();
-    g.moveTo(bx - 10, y + h - 1);
-    g.lineTo(bx + 2, y + h + 15);
-    g.lineTo(bx + 13, y + h - 1);
+    g.moveTo(tail - 10, y + h - 1);
+    g.lineTo(tail + 2 - side * 10, y + h + 16);
+    g.lineTo(tail + 13, y + h - 1);
     g.fill();
     g.shadowBlur = 0;
-    lines.forEach((l, i) => text(g, l, cx, y + 39 + i * 30, { size, weight: 800, color: INK }));
+    lines.forEach((l, i) => text(g, l, cx, y + 40 + i * 31, { size, weight: 800, color: INK }));
     g.restore();
   }
 
   return {
     render(g, env) {
       const { sys, settings, dt, t, now } = env;
+      const care = env.care;
       const { mood, ds } = chooseMood(env);
-      const w = weather.data;
-      const wd = w ? describe(w.code) : null;
+      const u = settings.units;
+      let w = weather.data;
+      let wd = w ? describe(w.code) : null;
+      if (settings._demo === 'snow') {
+        wd = { kind: 'snow', text: 'Snow' };
+        w = { ...(w || {}), temp: -1, isDay: 1 };
+      }
       const raining = wd && (wd.kind === 'rain' || wd.kind === 'storm');
       const cold = w && (wd.kind === 'snow' || w.temp <= 4);
       const sunny = w && wd.kind === 'clear' && w.temp >= 24 && w.isDay;
-      const december = now.getMonth() === 11;
+      const drinking = care.water && mood !== 'sleep';
+      const partying = !!care.party && mood !== 'sleep' && !drinking;
+      const holiday = care.holiday;
+      const decor = holiday && holiday.decor && holiday.decor !== 'hearts' ? holiday.decor : null;
+      xmin = raining && mood !== 'sleep' ? 330 : care.snowman > 0.02 ? 270 : XMIN;
+      xmax = Math.max(xmin, decor ? 390 : XMAX);
+      if (partying) care.partied(dt);
 
       heat += ((mood === 'hot' ? 1 : 0) - heat) * ease(dt, 1.5);
       sleepy += ((mood === 'sleep' ? 1 : 0) - sleepy) * ease(dt, 1);
+      snowCover += ((care.snowing || care.snowman > 0.05 ? 1 : 0) - snowCover) * ease(dt, 0.8);
 
       // ---- reactions ----
       if (sys.cpuLoad != null) {
@@ -276,7 +1011,8 @@ export default function createPet() {
         if (sys.cpuLoad - loadAvg > 0.3 && mood !== 'sleep' && (!action || action.name !== 'surprise')) {
           action = { name: 'surprise', t: 0, dur: 1.1 };
           hop = null;
-          fx.push({ k: 'bang', x, y: OY - 300, a: 1, v: 10 });
+          fx.push({ k: 'bang', x, y: OY - 290 * P, a: 1, v: 10 });
+          if (Math.random() < 0.5) speak(Math.random() < 0.5 ? 'Whoa! What was that?' : 'Eek! Busy all of a sudden', 3.5);
         }
         loadAvg += (sys.cpuLoad - loadAvg) * ease(dt, 0.4);
       }
@@ -284,49 +1020,81 @@ export default function createPet() {
       wasHot = mood === 'hot';
       relief = Math.max(0, relief - dt);
 
+      // ---- things worth remarking on as they happen ----
+      if (prevMood && mood !== prevMood && mood !== 'sleep') {
+        const back = prevMood === 'gaming' || prevMood === 'busy';
+        const line = {
+          gaming: 'Ooh, game time!',
+          busy: 'Whoa, lots going on!',
+          tired: 'I’m getting tired… break soon?',
+          chill: prevMood === 'sleep' ? 'Morning! I missed you' : back ? 'Phew, all quiet again' : null,
+        }[mood];
+        if (line) speak(line, 5);
+      }
+      prevMood = mood;
+      tempClock += dt;
+      if (sys.cpuTemp != null) {
+        if (lastTemp == null) lastTemp = sys.cpuTemp;
+        const d = sys.cpuTemp - lastTemp;
+        if (Math.abs(d) >= 10 && tempClock > 40 && mood !== 'hot' && mood !== 'sleep') {
+          speak(d > 0 ? `Warming up! CPU’s at ${tempStr(sys.cpuTemp, u)} now` : `Cooling off, ${tempStr(sys.cpuTemp, u)} now`, 5);
+          lastTemp = sys.cpuTemp;
+          tempClock = 0;
+        }
+      }
+      const sky = wd ? wd.kind : null;
+      if (prevSky && sky && sky !== prevSky && mood !== 'sleep') {
+        speak({ rain: 'Ooh, it’s raining!', storm: 'Thunder! Eek!', snow: 'It’s snowing!! Snowman time!', clear: 'The sun’s out!' }[sky], 6);
+      }
+      if (sky) prevSky = sky;
+
       // ---- idle life ----
-      if (mood !== 'chill' && mood !== 'drowsy' && action && action.name !== 'surprise') {
+      const calm = mood === 'chill' || mood === 'drowsy' || mood === 'tired';
+      if ((!calm || drinking || partying) && action && action.name !== 'surprise') {
         action = null;
         hop = null;
         toy = null;
       }
-      if (!action) {
-        actionTimer -= dt;
-        if (actionTimer <= 0) {
-          startAction(mood);
-          actionTimer = 3 + Math.random() * 5;
+      if (!action && calm && !drinking && !partying) {
+        if (x < xmin - 5 || x > xmax + 5) {
+          hopTarget = clamp(x, xmin, xmax);
+          action = { name: 'hop', t: 0, dur: 99 };
+        } else {
+          actionTimer -= dt;
+          if (actionTimer <= 0) {
+            startAction(mood, care);
+            actionTimer = 3 + Math.random() * 5;
+          }
         }
       }
-      // hopping toward a target
       if (action && action.name === 'hop') {
         if (!hop) {
           const dir = Math.sign(hopTarget - x);
-          const to = Math.abs(hopTarget - x) < 50 ? hopTarget : x + dir * 46;
+          const to = Math.abs(hopTarget - x) < 56 ? hopTarget : x + dir * 52;
           hop = { from: x, to, t: 0 };
         }
-        hop.t += dt / 0.48;
+        hop.t += dt / 0.5;
         const p = Math.min(1, hop.t);
         x = hop.from + (hop.to - hop.from) * p;
-        jumpY = -Math.sin(p * Math.PI) * 42;
+        jumpY = -Math.sin(p * Math.PI) * 46;
         facing += (Math.sign(hop.to - hop.from) - facing) * ease(dt, 10);
         if (p >= 1) {
           land = 1;
-          fx.push({ k: 'dust', x: x - 30, y: OY, a: 0.7, v: -1 }, { k: 'dust', x: x + 30, y: OY, a: 0.7, v: 1 });
+          fx.push({ k: 'dust', x: x - 40, y: OY, a: 0.7, v: -1 }, { k: 'dust', x: x + 40, y: OY, a: 0.7, v: 1 });
           hop = null;
           if (Math.abs(x - hopTarget) < 1) {
-            action = null;
+            action = action.next ? { name: action.next, t: 0, dur: 4.5 } : null;
             jumpY = 0;
           }
         }
       } else if (action && action.name === 'bubble' && toy) {
-        toy.y -= dt * 70;
+        toy.y -= dt * 80;
         facing += (Math.sign(toy.x - x) * 0.8 - facing) * ease(dt, 6);
         lookTarget = [Math.sign(toy.x - x) * 6, -6];
         const headY = OY - 250 * P;
-        if (!toy.popped && toy.y < headY + 40) {
-          // jump and pop it
+        if (!toy.popped && toy.y < headY + 50) {
           action.jump = (action.jump || 0) + dt / 0.5;
-          jumpY = -Math.sin(Math.min(1, action.jump) * Math.PI) * 50;
+          jumpY = -Math.sin(Math.min(1, action.jump) * Math.PI) * 54;
           if (action.jump > 0.45) {
             toy.popped = true;
             fx.push({ k: 'pop', x: toy.x, y: toy.y, a: 1, v: 0 });
@@ -339,11 +1107,19 @@ export default function createPet() {
           toy = null;
         } else if (toy.popped) {
           action.jump += dt / 0.5;
-          jumpY = -Math.sin(Math.min(1, action.jump) * Math.PI) * 50;
+          jumpY = -Math.sin(Math.min(1, action.jump) * Math.PI) * 54;
+        }
+      } else if (action && action.name === 'build') {
+        facing += (-1 - facing) * ease(dt, 6);
+        lookTarget = [-8, 3];
+        puffTimer -= dt;
+        if (puffTimer <= 0) {
+          fx.push({ k: 'dust', x: SNOWMAN_X + 40 + Math.random() * 24, y: OY - 90 - Math.random() * 70, a: 0.8, v: -0.5 });
+          puffTimer = 0.4;
         }
       } else if (action && action.name === 'surprise') {
         const p = action.t / 0.6;
-        jumpY = p < 1 ? -Math.sin(p * Math.PI) * 36 : 0;
+        jumpY = p < 1 ? -Math.sin(p * Math.PI) * 40 : 0;
       } else {
         jumpY += (0 - jumpY) * ease(dt, 12);
         facing += (0 - facing) * ease(dt, 3);
@@ -396,8 +1172,52 @@ export default function createPet() {
         g.arc(b.x + Math.sin(b.ph) * 4, b.y, b.r, 0, TAU);
         g.stroke();
       }
-      // seaweed
+      // Valentine's: hearts drifting up
+      if (holiday && holiday.decor === 'hearts') {
+        floatTimer -= dt;
+        if (floatTimer <= 0) {
+          floaters.push({ x: 60 + Math.random() * 520, y: 660, s: 8 + Math.random() * 9, v: 28 + Math.random() * 22, ph: Math.random() * TAU });
+          floatTimer = 0.9;
+        }
+      }
+      for (let i = floaters.length - 1; i >= 0; i--) {
+        const f = floaters[i];
+        f.y -= f.v * dt;
+        if (f.y < -20) {
+          floaters.splice(i, 1);
+          continue;
+        }
+        g.globalAlpha = 0.5;
+        g.fillStyle = '#ff7aa2';
+        heart(g, f.x + Math.sin(t * 1.5 + f.ph) * 10, f.y, f.s);
+      }
+      g.globalAlpha = 1;
+      // Halloween night: bats
+      if (holiday && holiday.bats) {
+        for (let i = 0; i < 3; i++) {
+          const bx = ((t * 55 + i * 260) % 860) - 110;
+          drawBat(g, bx, 150 + i * 46 + Math.sin(t * 2 + i) * 18, Math.sin(t * 14 + i * 2));
+        }
+      }
+      // snow globe
+      if (care.snowing) {
+        g.fillStyle = 'rgba(255,255,255,0.85)';
+        for (const f of flakes) {
+          f.y += dt * 26 * f.s;
+          f.ph += dt;
+          if (f.y > 650) {
+            f.y = -10;
+            f.x = Math.random() * 640;
+          }
+          g.beginPath();
+          g.arc(f.x + Math.sin(f.ph) * 8, f.y, f.r, 0, TAU);
+          g.fill();
+        }
+      }
+      // seaweed (making room for the snowman and decorations)
       for (const wd2 of weeds) {
+        if (wd2.x === 140 && care.snowman > 0.02) continue;
+        if (wd2.x === 566 && decor) continue;
         for (let k = 0; k < wd2.n; k++) {
           const bx = wd2.x + k * 14 - 14;
           const h = wd2.h * (0.75 + k * 0.15);
@@ -428,6 +1248,37 @@ export default function createPet() {
         g.ellipse(px, py, pr * 1.4, pr * 0.7, 0, 0, TAU);
         g.fill();
       }
+      if (snowCover > 0.01) {
+        g.globalAlpha = snowCover;
+        const sn = g.createLinearGradient(0, 500, 0, 640);
+        sn.addColorStop(0, night ? '#c9d8ee' : '#f4f9ff');
+        sn.addColorStop(1, night ? '#7f93b4' : '#b9cde6');
+        g.fillStyle = sn;
+        g.beginPath();
+        g.moveTo(-10, 640);
+        for (let i = 0; i <= 16; i++) {
+          const xx = -10 + i * 41;
+          const yy = 612 - 110 * Math.sqrt(Math.max(0, 1 - ((xx - 320) / 392) ** 2)) + Math.sin(i * 1.7) * 4;
+          g.lineTo(xx, yy);
+        }
+        g.lineTo(650, 640);
+        g.closePath();
+        g.fill();
+        g.globalAlpha = 1;
+      }
+      // decorations
+      g.save();
+      g.translate(SNOWMAN_X, 524);
+      g.scale(1.3, 1.3);
+      drawSnowman(g, 0, 0, care.snowman, t);
+      g.restore();
+      if (decor) {
+        g.save();
+        g.translate(DECOR_X, 516);
+        g.scale(1.15, 1.15);
+        ({ tree: drawTree, pumpkin: drawPumpkin, cake: drawCake, egg: drawEgg })[decor]?.(g, t);
+        g.restore();
+      }
       // the bubble toy
       if (toy && !toy.popped) {
         g.save();
@@ -446,15 +1297,18 @@ export default function createPet() {
       }
 
       // ---- body animation ----
+      const act = action ? action.name : null;
+      const dancing = act === 'dance' || partying;
       let bob = Math.sin(t * 1.6) * 6;
       let sx = 1 + Math.sin(t * 1.6 + Math.PI / 2) * 0.02;
       let sy = 2 - sx;
       let tilt = 0;
-      const act = action ? action.name : null;
       if (mood === 'sleep') {
         bob = 0;
         sy = 1 + Math.sin(t * 0.9) * 0.03;
         sx = 2 - sy;
+      } else if (drinking) {
+        bob = Math.sin(t * 1.2) * 3;
       } else if (mood === 'gaming') {
         const b = Math.abs(Math.sin(t * 4.2));
         bob = -b * 16;
@@ -471,10 +1325,14 @@ export default function createPet() {
         sy = 1 + s * 0.12;
         sx = 1 - s * 0.06;
         bob = 0;
+      } else if (mood === 'tired') {
+        bob = Math.sin(t * 0.8) * 3;
+        sy = 0.96;
+        sx = 1.03;
       }
-      if (act === 'dance') {
+      if (dancing && !drinking) {
         tilt = Math.sin(t * 7) * 0.12;
-        bob = -Math.abs(Math.sin(t * 7)) * 12;
+        bob = -Math.abs(Math.sin(t * 7)) * 14;
       }
       if (hop || jumpY < -2) {
         bob = 0;
@@ -496,7 +1354,7 @@ export default function createPet() {
       blink = Math.max(0, blink - dt * 7);
       const lidBlink = blink > 0 ? Math.sin((1 - blink) * Math.PI) : 0;
       lookT -= dt;
-      if (lookT <= 0 && act !== 'bubble') {
+      if (lookT <= 0 && act !== 'bubble' && act !== 'build') {
         lookTarget = Math.random() < 0.4 ? [0, 0] : [(Math.random() - 0.5) * 12, (Math.random() - 0.5) * 7];
         lookT = 1.5 + Math.random() * 3;
       }
@@ -505,32 +1363,37 @@ export default function createPet() {
       look[1] += (lookTarget[1] - look[1]) * ease(dt, 8);
 
       // arm poses
+      const umbrellaUp = raining && mood !== 'sleep' && mood !== 'gaming' && mood !== 'busy' && !drinking;
       let aL = 0.35 + Math.sin(t * 1.6) * 0.05;
       let aR = 0.35 + Math.sin(t * 1.6 + 1) * 0.05;
       let armsFront = false;
       if (mood === 'sleep') aL = aR = 0.12;
-      if (mood === 'stretch') {
-        aL = aR = 2.7 + Math.sin(t * 1.3) * 0.25;
-      }
+      if (mood === 'tired') aL = aR = 0.14;
+      if (mood === 'stretch') aL = aR = 2.7 + Math.sin(t * 1.3) * 0.25;
       if (mood === 'hot') aR = 2.3 + Math.sin(t * 16) * 0.35; // fanning itself
       if (mood === 'gaming' || mood === 'busy') {
         aL = aR = -0.55 + Math.sin(t * (mood === 'busy' ? 20 : 9)) * 0.08;
         armsFront = true;
       }
       if (act === 'wave') aR = 2.5 + Math.sin(t * 10) * 0.4;
-      if (act === 'dance') {
+      if (dancing) {
         aL = 1.5 + Math.sin(t * 7) * 0.9;
         aR = 1.5 - Math.sin(t * 7) * 0.9;
       }
       if (act === 'yawn') aL = aR = 2.2 + Math.sin(action.t * 2) * 0.3;
       if (act === 'surprise') aL = aR = 2.0;
+      if (act === 'build') aL = 1.0 + Math.sin(t * 10) * 0.35;
       if (hop) aL = aR = 1.0;
-      if (raining && mood !== 'sleep' && mood !== 'gaming' && mood !== 'busy') aR = 2.75; // holding the umbrella
+      if (umbrellaUp) aR = 2.75; // holding the umbrella
+      if (drinking) {
+        aL = aR = -0.95;
+        armsFront = true;
+      }
 
       // shadow
       g.fillStyle = 'rgba(0,0,0,0.35)';
       g.beginPath();
-      g.ellipse(x, OY + 4, 84 * sx * (1 + jumpY / 260), 12, 0, 0, TAU);
+      g.ellipse(x, OY + 4, 80 * P * sx * (1 + jumpY / 300), 14, 0, 0, TAU);
       g.fill();
 
       // ---- the pet ----
@@ -567,7 +1430,7 @@ export default function createPet() {
       g.arc(-30, -118, 5, 0, TAU);
       g.fill();
       // cheeks
-      const blush = act === 'look' || act === 'wink' ? 0.6 : 0.34;
+      const blush = act === 'look' || act === 'wink' || partying ? 0.6 : 0.34;
       g.fillStyle = `rgba(255,110,150,${blush + heat * 0.2})`;
       g.beginPath();
       g.ellipse(-56, -78, 14, 8, 0, 0, TAU);
@@ -577,6 +1440,7 @@ export default function createPet() {
       // eyes
       const ex = 33;
       const ey = -106;
+      const sipping = drinking && t % 4 < 2.2;
       g.fillStyle = INK;
       g.strokeStyle = INK;
       g.lineCap = 'round';
@@ -600,10 +1464,10 @@ export default function createPet() {
       } else if (mood === 'sleep') {
         closedArc(-ex, ey, false);
         closedArc(ex, ey, false);
-      } else if (mood === 'stretch' || act === 'dance' || act === 'yawn') {
+      } else if (sipping || (!drinking && (mood === 'stretch' || dancing || act === 'yawn'))) {
         closedArc(-ex, ey, true);
         closedArc(ex, ey, true);
-      } else if (mood === 'gaming') {
+      } else if (mood === 'gaming' && !drinking) {
         g.fillStyle = '#ffd84a';
         g.lineWidth = 3;
         for (const s of [-1, 1]) {
@@ -612,7 +1476,7 @@ export default function createPet() {
           g.stroke();
         }
       } else {
-        const lid = mood === 'busy' ? 0.38 : mood === 'drowsy' ? 0.55 : mood === 'hot' ? 0.45 : 0;
+        const lid = mood === 'busy' ? 0.38 : mood === 'drowsy' ? 0.55 : mood === 'hot' ? 0.45 : mood === 'tired' ? 0.5 : 0;
         const big = act === 'surprise' ? 1.25 : act === 'look' ? 1.12 : 1;
         for (const s of [-1, 1]) {
           if (act === 'wink' && s === 1) {
@@ -647,7 +1511,7 @@ export default function createPet() {
             g.lineWidth = 4.5;
             g.beginPath();
             const ly = cy - 18 + 36 * lid;
-            const tl = mood === 'busy' ? s * 4 : mood === 'hot' ? -s * 3 : 0;
+            const tl = mood === 'busy' ? s * 4 : mood === 'hot' ? -s * 3 : mood === 'tired' ? s * 6 : 0;
             g.moveTo(cx - 16, ly - tl);
             g.lineTo(cx + 16, ly + tl);
             g.stroke();
@@ -660,7 +1524,11 @@ export default function createPet() {
       g.fillStyle = INK;
       g.lineWidth = 5;
       const my = -72;
-      if (act === 'yawn' || act === 'surprise') {
+      if (drinking) {
+        g.beginPath();
+        g.ellipse(0, my, sipping ? 5 : 7, sipping ? 5 : 6, 0, 0, TAU);
+        g.fill();
+      } else if (act === 'yawn' || act === 'surprise') {
         const o = act === 'yawn' ? 8 + Math.sin(Math.min(1, action.t / action.dur) * Math.PI) * 9 : 9;
         g.beginPath();
         g.ellipse(0, my, o * 0.8, o, 0, 0, TAU);
@@ -670,7 +1538,12 @@ export default function createPet() {
         g.beginPath();
         g.ellipse(0, my, 6, 4 + (mood === 'sleep' ? Math.sin(t * 0.9) * 1.5 : 0), 0, 0, TAU);
         g.stroke();
-      } else if (mood === 'gaming' || mood === 'stretch' || act === 'dance' || act === 'wave' || act === 'wink') {
+      } else if (mood === 'tired') {
+        g.lineWidth = 4.5;
+        g.beginPath();
+        g.arc(0, my + 12, 13, 1.25 * Math.PI, 1.75 * Math.PI);
+        g.stroke();
+      } else if (mood === 'gaming' || mood === 'stretch' || dancing || act === 'wave' || act === 'wink' || act === 'build') {
         g.beginPath();
         g.arc(0, my - 4, 17, 0, Math.PI);
         g.closePath();
@@ -699,8 +1572,43 @@ export default function createPet() {
         g.stroke();
       }
 
-      // gadgets held in front
-      if (mood === 'gaming') {
+      // things held in front
+      if (drinking) {
+        g.save();
+        g.translate(0, -34);
+        g.beginPath();
+        g.moveTo(-24, -32);
+        g.lineTo(24, -32);
+        g.lineTo(18, 26);
+        g.quadraticCurveTo(0, 32, -18, 26);
+        g.closePath();
+        g.fillStyle = 'rgba(220,245,255,0.35)';
+        g.fill();
+        g.save();
+        g.clip();
+        const level = 1 - care.waterP * 0.85;
+        const surf = 26 - 56 * level;
+        g.fillStyle = 'rgba(90,190,255,0.85)';
+        g.beginPath();
+        g.moveTo(-30, surf);
+        for (let i = 0; i <= 6; i++) g.lineTo(-30 + i * 10, surf + Math.sin(t * 4 + i) * 1.5);
+        g.lineTo(30, 40);
+        g.lineTo(-30, 40);
+        g.closePath();
+        g.fill();
+        g.restore();
+        g.strokeStyle = 'rgba(255,255,255,0.9)';
+        g.lineWidth = 3;
+        g.stroke();
+        g.strokeStyle = '#ff6b8a';
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(8, 16);
+        g.lineTo(4, -32);
+        g.lineTo(1, -38);
+        g.stroke();
+        g.restore();
+      } else if (mood === 'gaming') {
         g.fillStyle = '#2b2f3d';
         roundRect(g, -46, -46, 92, 38, 18);
         g.fill();
@@ -730,66 +1638,21 @@ export default function createPet() {
         arm(g, 1, aR, armC);
       }
 
-      // hats
-      if (mood === 'sleep') {
-        // floppy nightcap
-        g.fillStyle = '#5b6ee8';
-        g.beginPath();
-        g.moveTo(-56, -182);
-        g.quadraticCurveTo(-10, -300, 70, -250);
-        g.quadraticCurveTo(30, -235, 56, -182);
-        g.closePath();
-        g.fill();
-        g.strokeStyle = 'rgba(255,255,255,0.35)';
-        g.lineWidth = 6;
-        for (const k of [0.35, 0.6]) {
-          g.beginPath();
-          g.moveTo(-56 + 40 * k, -182 - 80 * k);
-          g.lineTo(56 - 10 * k, -182 - 40 * k);
-          g.stroke();
-        }
-        g.fillStyle = '#eef2ff';
-        roundRect(g, -64, -196, 128, 22, 11);
-        g.fill();
-        g.beginPath();
-        g.arc(74, -250, 12, 0, TAU);
-        g.fill();
-      } else if (december) {
-        // Santa hat
-        g.fillStyle = '#e53945';
-        g.beginPath();
-        g.moveTo(-58, -182);
-        g.quadraticCurveTo(-6, -310, 64, -268);
-        g.quadraticCurveTo(26, -246, 58, -182);
-        g.closePath();
-        g.fill();
-        g.fillStyle = '#ffffff';
-        roundRect(g, -66, -198, 132, 26, 13);
-        g.fill();
-        g.beginPath();
-        g.arc(68 + Math.sin(t * 2) * 2, -266, 14, 0, TAU);
-        g.fill();
-      } else if (cold) {
-        g.fillStyle = '#ef4444';
-        g.beginPath();
-        g.moveTo(-60, -176);
-        g.quadraticCurveTo(0, -306, 60, -176);
-        g.closePath();
-        g.fill();
-        g.fillStyle = '#fecaca';
-        roundRect(g, -66, -190, 132, 22, 11);
-        g.fill();
-        g.fillStyle = '#ffffff';
-        g.beginPath();
-        g.arc(0, -246, 14, 0, TAU);
-        g.fill();
-      }
+      // hat: bedtime, a fresh unlock, the holiday, your chosen outfit, or a beanie when cold
+      let hat = null;
+      if (mood === 'sleep') hat = 'nightcap';
+      else if (partying) hat = care.party.id;
+      else if (holiday && holiday.hat) hat = holiday.hat;
+      else if (care.outfit) hat = care.outfit;
+      else if (cold) hat = 'beanie';
+      if (hat) drawHat(g, hat, t);
 
       // umbrella in the raised right hand
-      if (raining && mood !== 'sleep' && mood !== 'gaming' && mood !== 'busy') {
+      if (umbrellaUp) {
         const [hx, hy] = handPos(1, aR);
         const ux = hx - 40;
-        const uy = -318;
+        const uy = -292;
+        const ur = 84;
         g.strokeStyle = '#e2e8f0';
         g.lineWidth = 5;
         g.beginPath();
@@ -798,17 +1661,17 @@ export default function createPet() {
         g.stroke();
         g.fillStyle = '#ff5d73';
         g.beginPath();
-        g.arc(ux, uy, 96, Math.PI, 0);
+        g.arc(ux, uy, ur, Math.PI, 0);
         for (let i = 0; i < 4; i++) {
-          const x1 = ux + 96 - i * 48;
-          g.quadraticCurveTo(x1 - 24, uy - 15, x1 - 48, uy);
+          const x1 = ux + ur - (i * ur) / 2;
+          g.quadraticCurveTo(x1 - ur / 4, uy - 14, x1 - ur / 2, uy);
         }
         g.closePath();
         g.fill();
         g.fillStyle = 'rgba(0,0,0,0.14)';
         g.beginPath();
-        g.moveTo(ux, uy - 96);
-        g.quadraticCurveTo(ux - 30, uy - 50, ux - 48, uy);
+        g.moveTo(ux, uy - ur);
+        g.quadraticCurveTo(ux - 26, uy - 44, ux - ur / 2, uy);
         g.lineTo(ux, uy);
         g.closePath();
         g.fill();
@@ -821,14 +1684,14 @@ export default function createPet() {
       if (mood === 'sleep') {
         zTimer -= dt;
         if (zTimer <= 0) {
-          fx.push({ k: 'z', x: headX + 60, y: headY + 30, a: 1, v: 18 + Math.random() * 10 });
+          fx.push({ k: 'z', x: headX + 70, y: headY + 40, a: 1, v: 20 + Math.random() * 10 });
           zTimer = 1.6;
         }
       }
-      if (act === 'dance') {
+      if (dancing) {
         noteTimer -= dt;
         if (noteTimer <= 0) {
-          fx.push({ k: 'note', x: headX + (Math.random() < 0.5 ? -90 : 90), y: headY + 60, a: 1, v: 0 });
+          fx.push({ k: 'note', x: headX + (Math.random() < 0.5 ? -110 : 110), y: headY + 80, a: 1, v: 0 });
           noteTimer = 0.6;
         }
       }
@@ -836,7 +1699,7 @@ export default function createPet() {
         sweatTimer -= dt;
         if (sweatTimer <= 0) {
           const side = Math.random() < 0.5 ? -1 : 1;
-          sweat.push({ x: x + side * (64 + Math.random() * 18), y: OY - 190 + Math.random() * 30, v: 0, a: 1 });
+          sweat.push({ x: x + side * (62 + Math.random() * 16) * P, y: OY - 180 * P + Math.random() * 30, v: 0, a: 1 });
           sweatTimer = mood === 'hot' ? 0.5 : 1.4;
         }
       }
@@ -851,7 +1714,7 @@ export default function createPet() {
           continue;
         }
         g.globalAlpha = s.a;
-        teardrop(g, s.x, s.y, 1.3);
+        teardrop(g, s.x, s.y, 1.5);
       }
       g.globalAlpha = 1;
       for (let i = fx.length - 1; i >= 0; i--) {
@@ -871,25 +1734,25 @@ export default function createPet() {
         } else if (f.k === 'heart') {
           f.y -= dt * 30;
           g.fillStyle = '#ff6b9a';
-          heart(g, f.x + Math.sin(f.y / 12) * 4, f.y, 14);
+          heart(g, f.x + Math.sin(f.y / 12) * 4, f.y, 16);
         } else if (f.k === 'note') {
           f.y -= dt * 40;
           g.fillStyle = '#fff3a8';
-          note(g, f.x + Math.sin(f.y / 10) * 5, f.y, 14);
+          note(g, f.x + Math.sin(f.y / 10) * 5, f.y, 16);
         } else if (f.k === 'bang') {
           f.y -= dt * 8;
-          text(g, '!', f.x, f.y, { size: 64, weight: 900, color: '#ffd84a', shadow: 10 });
+          text(g, '!', f.x, f.y, { size: 72, weight: 900, color: '#ffd84a', shadow: 10 });
         } else if (f.k === 'dust') {
           f.x += f.v * dt * 40;
-          g.fillStyle = 'rgba(220,240,255,0.6)';
+          g.fillStyle = 'rgba(220,240,255,0.65)';
           g.beginPath();
-          g.arc(f.x, f.y - 4, 10 * (1.6 - f.a), 0, TAU);
+          g.arc(f.x, f.y - 4, 12 * (1.6 - f.a), 0, TAU);
           g.fill();
         } else if (f.k === 'pop') {
           g.strokeStyle = 'rgba(230,250,255,0.95)';
           g.lineWidth = 3;
           g.lineCap = 'round';
-          const r = 16 + (1 - f.a) * 26;
+          const r = 18 + (1 - f.a) * 28;
           for (let k = 0; k < 8; k++) {
             const a = (k / 8) * TAU;
             g.beginPath();
@@ -904,12 +1767,12 @@ export default function createPet() {
         g.strokeStyle = 'rgba(255,170,120,0.6)';
         g.lineWidth = 3.5;
         for (let k = -1; k <= 1; k++) {
-          const hx = headX + k * 38;
+          const hx = headX + k * 44;
           const r2 = (t * 30 + k * 20) % 60;
           g.globalAlpha = 1 - r2 / 60;
           g.beginPath();
           for (let i = 0; i <= 10; i++) {
-            const yy = headY - 26 - i * 4 - r2;
+            const yy = headY - 30 - i * 4 - r2;
             const xx = hx + Math.sin(i * 0.9 + t * 4) * 5;
             i ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
           }
@@ -921,40 +1784,73 @@ export default function createPet() {
         g.fillStyle = mood === 'gaming' ? '#ffe680' : '#c8ffe4';
         for (let i = 0; i < 5; i++) {
           const a = (i / 5) * TAU + t * 0.6;
-          const r = 160 + Math.sin(t * 2 + i) * 10;
+          const r = 150 * P + Math.sin(t * 2 + i) * 10;
           const s = 7 + Math.sin(t * 4 + i * 2) * 3;
-          sparkle(g, x + Math.cos(a) * r, OY - 125 + Math.sin(a) * r * 0.75, Math.max(2, s));
+          sparkle(g, x + Math.cos(a) * r, OY - 125 * P + Math.sin(a) * r * 0.7, Math.max(2, s));
         }
       }
-
-      // ---- speech bubble ----
-      const { urgent, list } = messages(env, mood, ds);
-      let msg = '';
-      let show = false;
-      if (urgent) {
-        msg = list[0];
-        show = true;
-      } else if (list.length && mood !== 'sleep') {
-        msgClock += dt;
-        const cycle = msgClock % 13;
-        if (msgClock >= 13 * (msgIndex + 1)) msgIndex++;
-        msg = list[msgIndex % list.length];
-        show = cycle > 1 && cycle < 9;
+      // confetti for parties, birthdays and New Year
+      const rate = partying ? 45 : holiday && holiday.confetti ? 7 : 0;
+      confettiAcc += rate * dt;
+      while (confettiAcc >= 1 && confetti.length < 260) {
+        confettiAcc -= 1;
+        confetti.push({
+          x: Math.random() * 640, y: -10, vx: (Math.random() - 0.5) * 40, vy: 70 + Math.random() * 70,
+          rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 9, c: CONFETTI[(Math.random() * CONFETTI.length) | 0],
+          w: 7 + Math.random() * 5, h: 3.5 + Math.random() * 3,
+        });
       }
-      if (show && msg) lastMsg = msg;
-      bubbleA += ((show ? 1 : 0) - bubbleA) * ease(dt, 6);
-      const umbrellaUp = raining && mood !== 'sleep' && mood !== 'gaming' && mood !== 'busy';
-      const bubbleBottom = umbrellaUp ? 318 : Math.min(205, OY - 272 * P + jumpY * 0.3 - 8);
-      const side = umbrellaUp ? (x > 320 ? -1 : 1) : 0;
-      drawBubble(g, show ? msg : lastMsg, bubbleA, x, bubbleBottom, umbrellaUp ? 236 : 380, side);
-
-      // ---- name and stats ----
-      const name = (settings.pet.name || 'Drip').slice(0, 16);
-      text(g, name, 320, 560, { size: 26, weight: 900, alpha: 0.95, shadow: 8 });
-      if (settings.showStats) {
-        const items = sensorChips(sys, settings.units, ['liquid', 'ram']);
-        chips(g, items, 320, 597, { size: 18, labelSize: 12, h: 34, gap: 8, fill: 'rgba(0,10,25,0.45)' });
+      if (confettiAcc >= 1) confettiAcc = 0;
+      for (let i = confetti.length - 1; i >= 0; i--) {
+        const c = confetti[i];
+        c.x += (c.vx + Math.sin(t * 3 + c.rot) * 20) * dt;
+        c.y += c.vy * dt;
+        c.rot += c.vr * dt;
+        if (c.y > 660) {
+          confetti.splice(i, 1);
+          continue;
+        }
+        const flip = Math.abs(Math.cos(c.rot * 1.7));
+        g.save();
+        g.translate(c.x, c.y);
+        g.rotate(c.rot);
+        g.fillStyle = c.c;
+        g.fillRect(-c.w / 2, (-c.h / 2) * flip, c.w, c.h * flip + 0.5);
+        g.restore();
       }
+
+      // ---- speech: urgent lines stay up; otherwise he chats now and then ----
+      const urgent = mood === 'sleep' ? null : urgentLine(env, mood, ds, care, drinking, partying);
+      if (say) {
+        say.left -= dt;
+        if (say.left <= 0) {
+          say = null;
+          quiet = 14 + Math.random() * 22;
+        }
+      } else if (!urgent && mood !== 'sleep') {
+        quiet -= dt;
+        if (quiet <= 0) speak(pick(chatter(env, mood, ds, care)), 6);
+      }
+      const msg = urgent || (say && mood !== 'sleep' ? say.text : '');
+      if (msg && msg !== shownMsg) {
+        shownMsg = msg;
+        bubbleSide = x > 320 ? -1 : 1;
+      }
+      bubbleA += ((msg ? 1 : 0) - bubbleA) * ease(dt, 6);
+      if (shownMsg) {
+        const hatTop = OY + HAT_TOP[hat || 'none'] * P + jumpY * 0.3;
+        const above = Math.min(hatTop, 290) - 14;
+        const fits = above - bubbleHeight(g, shownMsg, 400) >= 94;
+        if (umbrellaUp) {
+          // talk from the left, clear of the umbrella in the right hand
+          const right = Math.min(594, x - 52);
+          drawBubble(g, shownMsg, bubbleA, x, 300, clamp(right - 90, 150, 232), -1, right);
+        } else if (!fits) drawBubble(g, shownMsg, bubbleA, x, OY - 172 * P, 232, bubbleSide);
+        else drawBubble(g, shownMsg, bubbleA, x, above, 400, 0);
+      }
+
+      // ---- wellbeing and streak ----
+      drawHud(g, care, t, mood === 'sleep' ? 0.55 : 1);
     },
   };
 }

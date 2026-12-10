@@ -47,7 +47,7 @@ export const DEFAULTS = {
     days: [1, 2, 3, 4, 5],
     warn: 5,
   },
-  pet: { name: 'Drip', sleepFrom: '00:30', sleepTo: '07:30', hot: 80 },
+  pet: { name: 'Drip', sleepFrom: '00:30', sleepTo: '07:30', hot: 80, water: 60, outfit: 'auto', birthday: '' },
 };
 
 const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);

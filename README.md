@@ -9,7 +9,7 @@ Custom faces for the **NZXT Kraken Elite** LCD (640×640, round), shown through 
 | **Lava lamp** | Blobs whose colour follows CPU (or GPU, or coolant) temperature, from blue to red, and whose speed follows load. A gauge around the edge shows where the temperature sits between cool and hot. |
 | **Weather** | A little illustrated world that fills the screen. The sun and moon are where they really are, with the real moon phase, and the land changes with the seasons: blossoms in spring, fireflies on summer nights, falling leaves in autumn, snow that settles in winter. Rain, fog, storms and rainbows come from the live forecast. A cottage lights up after dark and puffs smoke when it's cold. Forecast tiles cover the next 12 hours. |
 | **Day planner** | Your schedule as a soft ring around the edge, labelled along the curve. Done blocks fade, and the current one glows and fills up. The middle shows an icon, the time left (a seconds countdown in the last few minutes), what's next and how much of the day remains. Days can have their own schedules. |
-| **Drip the pet** | A coolant droplet with arms and a life of its own. It hops around, waves, dances, winks, pops bubbles, and jumps when the CPU suddenly spikes. It sweats under load, fans itself when hot, games with a controller, types on a laptop when busy and sleeps in a nightcap. It stretches on breaks, warns you before meetings, carries an umbrella in the rain and wears a Santa hat in December. |
+| **Drip the pet** | A coolant droplet with a life of his own. No numbers on screen: he pipes up now and then (a temperature, the weather, time left in your block) and reacts when things change, like a game starting, a CPU spike or rain. He sweats under load, games with a controller, types on a laptop, sleeps in a nightcap, stretches on breaks and warns you before meetings. He also looks after you: a wellbeing heart, a break streak that unlocks outfits, water reminders, a snowman when it snows, and outfits for holidays and your birthday. |
 
 You can pin one face or rotate through several, cross-fading between them.
 
@@ -55,6 +55,17 @@ Fri:
 ```
 
 Headers like `Mon, Wed:` or `Tue-Thu:` work too.
+
+## Drip's wellbeing, streaks and outfits
+
+- **Wellbeing heart:** drains while you use your PC and refills when you take a break. A break is a Break or Lunch block in your schedule, or time away from the PC: it was asleep or locked, or quiet for a while. If you allow it with the button in the settings, the browser's idle detection tells him exactly when you step away. After about two hours without a break he gets sad and asks you to stretch.
+- **Streak:** a day counts when you never go much over two hours without a break. Days you barely use the PC don't count either way.
+- **Outfits** unlock for good as your best streak grows: flower (1 day), bow (3), headphones (5), top hat (7), crown (10), wizard hat (14), pirate hat (21) and halo (30). He wears the newest one unless you pick another.
+- **Water reminders** every 45, 60 or 90 minutes of PC time. The reminder shows on whichever face is up.
+- **Snow days:** when it snows where you live, he builds a snowman. It melts once it warms up.
+- **Holidays:** party hat and cake on your birthday, New Year confetti, a Valentine's headband, bunny ears for Easter, a witch hat and pumpkin for Halloween (bats on the night), and a Santa hat and tree in December.
+
+The settings page has **Try it** buttons that show each of these in the preview.
 
 ## Trying it locally
 

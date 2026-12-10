@@ -78,7 +78,7 @@
             </div>
           </div>
           <label class="row toggle"><input type="checkbox" data-bind="clock24" /><span>24-hour clock</span></label>
-          <label class="row toggle"><input type="checkbox" data-bind="showStats" /><span>Show CPU/GPU chips on the lava lamp, planner and pet</span></label>
+          <label class="row toggle"><input type="checkbox" data-bind="showStats" /><span>Show CPU/GPU chips on the lava lamp and planner</span></label>
           <label class="row inline">
             <span>Screen fit</span>
             <input type="range" min="80" max="120" step="1" id="zoomRange" class="zoom" aria-label="Screen fit" />
@@ -163,7 +163,39 @@
             <input type="number" min="50" max="105" data-bind="pet.hot" class="num" />
             <span>°C</span>
           </label>
-          <p class="hint">It naps when your PC is idle for 15 minutes, gets excited when you game, sweats under load and tells you when breaks and meetings are coming.</p>
+          <label class="row">
+            <span class="label">Water reminder</span>
+            <select data-bind="pet.water" data-num>
+              <option value="0">Off</option>
+              <option value="45">Every 45 minutes</option>
+              <option value="60">Every hour</option>
+              <option value="90">Every 90 minutes</option>
+            </select>
+          </label>
+          <p class="hint">Counts time you spend at the PC. The reminder shows on whichever face is up.</p>
+          <div class="row">
+            <span class="label">Your birthday</span>
+            <span class="range-pair">
+              <input type="date" id="petBirthday" aria-label="Your birthday" />
+              <button type="button" class="ghost" id="clearBirthday">Clear</button>
+            </span>
+          </div>
+          <p class="hint">Drip throws you a party. He also dresses up for New Year, Valentine's, Easter, Halloween and Christmas.</p>
+
+          <h3 class="sub">Wellbeing and outfits</h3>
+          <p class="hint">The heart at the top drains while you use your PC and fills back up when you take a break: a Break or Lunch in your schedule, or stepping away from the PC. A day joins your streak when you never go about two hours without a break, and streaks unlock outfits for good.</p>
+          <p class="status" id="dripStatus"></p>
+          <label class="row">
+            <span class="label">Outfit</span>
+            <select data-bind="pet.outfit" id="outfitSelect"></select>
+          </label>
+          <div class="row" id="idleRow" hidden>
+            <button type="button" class="ghost" id="idleBtn">Let Drip notice when you step away</button>
+            <span class="hint inline" id="idleOut"></span>
+          </div>
+
+          <h3 class="sub">Try it in the preview</h3>
+          <div class="chips" id="petDemos"></div>
         </div>
 
         <div class="card">

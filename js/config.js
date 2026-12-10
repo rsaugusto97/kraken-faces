@@ -7,6 +7,7 @@ import { createEngine } from './engine.js';
 import { PALETTES } from './faces/lava.js';
 import { searchPlaces } from './weather.js';
 import { fmtClock } from './util.js';
+import { OUTFITS, readCare, unlockedBy } from './care.js';
 
 const $ = (id) => document.getElementById(id);
 const getPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
@@ -22,6 +23,7 @@ export function initConfig() {
   let s = loadSettings();
   let previewFace = s.face;
   let offsetHours = 0;
+  let petDemo = null; // preview-only: snow, water, holidays, …
 
   // ---- build dynamic controls ----
   $('faceGrid').innerHTML = FACES.map(
@@ -44,7 +46,7 @@ export function initConfig() {
 
   // ---- preview ----
   createEngine($('preview'), {
-    getSettings: () => ({ ...s, face: previewFace, rotate: false }),
+    getSettings: () => ({ ...s, face: previewFace, rotate: false, _demo: previewFace === 'pet' ? petDemo : null }),
     timeOffset: () => offsetHours * 3600 * 1000,
   });
   const setPreview = (id) => {
@@ -81,6 +83,62 @@ export function initConfig() {
     $('zoomOut').textContent = `${Math.round((s.zoom || 1) * 100)}%`;
     $('placeNow').textContent = s.weather.lat != null ? s.weather.place || `${s.weather.lat.toFixed(2)}, ${s.weather.lon.toFixed(2)}` : 'Not set';
     $('camLink').value = displayLink(s);
+    refreshPet();
+  }
+
+  // ---- Drip: outfits, streak, birthday ----
+  function refreshPet() {
+    const care = readCare(); // only there when this page shares storage with the cooler (inside CAM)
+    const best = care ? care.best : 0;
+    const have = new Set(unlockedBy(best).map((o) => o.id));
+    const opts = [['auto', 'Newest unlocked'], ['none', 'No hat'],
+      ...OUTFITS.map((o) => [o.id, have.has(o.id) ? o.name : `${o.name} · unlocks at a ${o.days}-day streak`])];
+    const sel = $('outfitSelect');
+    const html = opts.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
+    if (sel.dataset.html !== html) {
+      sel.innerHTML = html;
+      sel.dataset.html = html;
+    }
+    sel.value = s.pet.outfit;
+    if (care && (care.best || care.duty)) {
+      const next = OUTFITS.find((o) => o.days > best);
+      $('dripStatus').innerHTML = `Streak: <strong>${care.streak} day${care.streak === 1 ? '' : 's'}</strong> · best ${best}` +
+        (next ? ` · next outfit: ${esc(next.name)} at ${next.days} days` : ' · every outfit unlocked!');
+    } else {
+      $('dripStatus').textContent = 'Drip keeps your streak on the cooler. Open these settings from CAM to see it here. Locked outfits still show in the preview.';
+    }
+    if (document.activeElement !== $('petBirthday')) $('petBirthday').value = s.pet.birthday ? `2000-${s.pet.birthday}` : '';
+  }
+  $('petBirthday').addEventListener('change', () => {
+    const v = $('petBirthday').value;
+    s.pet.birthday = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(5) : '';
+    commit();
+  });
+  $('clearBirthday').addEventListener('click', () => {
+    s.pet.birthday = '';
+    commit();
+  });
+  const DEMOS = [['', 'Normal'], ['tired', 'Needs a break'], ['water', 'Water time'], ['unlock', 'New outfit'], ['snow', 'Snow day'],
+    ['birthday', 'Birthday'], ['newyear', 'New Year'], ['valentine', 'Valentine’s'], ['easter', 'Easter'], ['halloween', 'Halloween'], ['christmas', 'Christmas']];
+  $('petDemos').innerHTML = DEMOS.map(([k, n]) => `<button type="button" class="demo" data-demo="${k}" aria-pressed="${k === ''}">${esc(n)}</button>`).join('');
+  $('petDemos').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-demo]');
+    if (!b) return;
+    petDemo = b.dataset.demo || null;
+    document.querySelectorAll('#petDemos button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    setPreview('pet');
+  });
+  // Browser idle detection lets Drip see real breaks; it needs a click to allow.
+  if ('IdleDetector' in window) {
+    $('idleRow').hidden = false;
+    $('idleBtn').addEventListener('click', async () => {
+      try {
+        const r = await window.IdleDetector.requestPermission();
+        $('idleOut').textContent = r === 'granted' ? 'Allowed.' : 'Not allowed. Drip will guess from your PC instead.';
+      } catch {
+        $('idleOut').textContent = 'Not available here. Drip will guess from your PC instead.';
+      }
+    });
   }
 
   function commit() {
@@ -96,7 +154,7 @@ export function initConfig() {
         if (!el.checked) return;
         setPath(s, path, el.value);
         if (path === 'face') setPreview(el.value);
-      } else if (el.type === 'number') {
+      } else if (el.type === 'number' || 'num' in el.dataset) {
         const n = Number(el.value);
         if (el.value === '' || !Number.isFinite(n)) return;
         setPath(s, path, n);
