@@ -62,6 +62,7 @@ let started = false;
 function startState() {
   const s = L.spots;
   if (script === 'idle') Object.assign(D, { x: s[to].x, y: s[to].y, phase: 'here', doing: DOING[to] });
+  else if (script === 'roam') Object.assign(D, { x: s.middle.x, y: s.middle.y, phase: 'here', doing: 'watch', roamI: 0, stay: 1.2 });
   else if (script === 'arrive') Object.assign(D, { phase: 'tube' });
   else if (script === 'leave') Object.assign(D, { x: s[from].x, y: s[from].y, phase: 'walk', target: 'hatch' });
   started = true;
@@ -162,6 +163,17 @@ function stepDrip(dt) {
     const p = clamp(D.tubeT / TUBE);
     travel = { s: 1 - easeInOut(p), speed: 1 };
     if (p >= 1) D.phase = 'off';
+  }
+  if (script === 'roam' && D.phase === 'here') {
+    D.stay -= dt;
+    if (D.stay <= 0) {
+      const route = ['rug', 'bed', 'rock', 'bed', 'middle', 'garden', 'board', 'middle'];
+      D.roamI = (D.roamI + 1) % route.length;
+      D.target = route[D.roamI];
+      D.phase = 'walk';
+      D.doing = null;
+      D.stay = 1.6;
+    }
   }
   return travel;
 }

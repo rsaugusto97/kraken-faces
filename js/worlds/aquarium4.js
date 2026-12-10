@@ -10,6 +10,7 @@ import { TAU, clamp, hex, mix, rgb, rng, smoothstep } from '../util.js';
 import { createView, outside } from './common.js';
 import { drawFish, glow, surface } from './aquarium2.js';
 import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
+import { giantKelp } from './kelp.js';
 
 const C = {
   top: hex('#5cc8f0'), mid: hex('#1f86c6'), deep: hex('#0b3d78'),
@@ -181,6 +182,17 @@ function paintFar(L) {
     g.lineTo(W, H);
     g.fill();
   });
+  // a distant arch, the far landmark
+  g.fillStyle = 'rgba(40,118,170,0.42)';
+  g.beginPath();
+  const ax = W * 0.64;
+  const ay = H * 0.78;
+  g.moveTo(ax - 200 * u, ay);
+  g.bezierCurveTo(ax - 190 * u, ay - 260 * u, ax + 150 * u, ay - 300 * u, ax + 210 * u, ay);
+  g.lineTo(ax + 130 * u, ay);
+  g.bezierCurveTo(ax + 100 * u, ay - 180 * u, ax - 90 * u, ay - 160 * u, ax - 110 * u, ay);
+  g.closePath();
+  g.fill();
   // a far sandy bank catching light
   const sg = g.createLinearGradient(0, H * 0.72, 0, H);
   sg.addColorStop(0, 'rgba(130,205,225,0.95)');
@@ -516,6 +528,9 @@ export function createAquariumDesk() {
   const view = createView();
   let cache = null;
   const bokeh = [];
+  const snow = [];
+  const kelpLean = [];
+  let near = null;
   const bubbles = [];
   const ripples = [];
   const puffs = [];
@@ -543,6 +558,11 @@ export function createAquariumDesk() {
     live = document.createElement('canvas');
     live.width = Math.ceil(W / 4);
     live.height = Math.ceil(H / 4);
+    near = document.createElement('canvas');
+    near.width = Math.ceil(W / 2);
+    near.height = Math.ceil(H / 2);
+    snow.length = 0;
+    for (let i = 0; i < 160; i++) snow.push({ x: R0() * W, y: R0() * H, z: R0(), ph: R0() * TAU });
     bokeh.length = 0;
     for (let i = 0; i < 26; i++) bokeh.push({ x: R0() * W, y: R0() * H, r: between(6, 30) * u, a: between(0.05, 0.16), v: between(4, 14) * u, ph: R0() * TAU });
     fish.length = 0;
@@ -582,7 +602,7 @@ export function createAquariumDesk() {
         board: { x: W * 0.03, y: H * 0.06, w: 320 * u },
         spots: {
           hatch: { x: mouth.x - 230 * u, y: groundAt(mouth.x - 230 * u) + 10 * u },
-          middle: spot(0.48), garden: spot(0.62), rock: spot(0.4), bed: spot(0.34), board: spot(0.3), rug: spot(0.55),
+          middle: spot(0.48), garden: spot(0.62), rock: spot(0.27), bed: spot(0.36), board: spot(0.66), rug: spot(0.56),
         },
       };
     },
@@ -731,9 +751,14 @@ export function createAquariumDesk() {
           mantaAt = between(120, 300);
         }
       }
-      // ribbon kelp in two groves at the sides, swaying
-      [[0.1, 0.62], [0.16, 0.78], [0.21, 0.5], [0.79, 0.66], [0.84, 0.48], [0.99, 0.7]].forEach(([fx, fh], i) => {
-        kelpStalk(lg2, W * fx, H * 0.88, H * fh, u * 1.2, kelpCol, leafCol, t * 0.5 + i * 1.7, Math.sin(t * 0.3 + i) * 0.4);
+      // the far kelp forest: many hazy stalks across the width, thinner toward the middle
+      const dripX = drip && drip.visible ? drip.x : -1e4;
+      const farKelp = [0.015, 0.05, 0.085, 0.13, 0.17, 0.215, 0.26, 0.31, 0.38, 0.6, 0.66, 0.71, 0.75, 0.8, 0.845, 0.885, 0.93, 0.97];
+      farKelp.forEach((fx, i) => {
+        const mid = 1 - Math.min(1, Math.abs(fx - 0.48) / 0.3);
+        giantKelp(lg2, W * fx, H * 0.82, H * (0.7 - mid * 0.35 + ((i * 37) % 10) / 60), u * 0.9, {
+          t, phase: fx * 4 + i, lean: 0, stalk: kelpCol, leaf: kelpCol, leafHi: leafCol, width: 7,
+        });
       });
       for (const f of fish) {
         f.x += f.vx * dt;
@@ -743,7 +768,7 @@ export function createAquariumDesk() {
         if (f.far) drawFish(lg2, f, t, u, 0);
       }
       g.save();
-      g.globalAlpha = 0.85;
+      g.globalAlpha = 0.62;
       g.filter = `blur(${(5 * u).toFixed(1)}px)`;
       g.drawImage(live, 0, 0, W, H);
       g.filter = 'none';
@@ -751,6 +776,43 @@ export function createAquariumDesk() {
       // a light haze in front of the kelp so the rocks stand forward
       g.fillStyle = `rgba(110,195,232,${0.12 * day})`;
       g.fillRect(0, 0, W, H);
+      // the near kelp: golden-green, sharper, and it leans away when Drip comes close
+      {
+        const ng = near.getContext('2d');
+        ng.setTransform(1, 0, 0, 1, 0, 0);
+        ng.clearRect(0, 0, near.width, near.height);
+        ng.setTransform(0.5, 0, 0, 0.5, 0, 0);
+        const nk = (c1, c2) => rgb(mix(mix(hex(c1), hex('#2f8fb0'), 0.22), hex('#0b2a48'), o.dark * 0.75));
+        const stalk = nk('#5f8a3a', 0);
+        const leaf = nk('#86b548', 0);
+        const leafHi = nk('#c8e070', 0);
+        const bulb = nk('#e0c060', 0);
+        [[0.075, 0.78], [0.115, 0.62], [0.29, 0.5], [0.705, 0.56], [0.915, 0.74], [0.955, 0.6]].forEach(([fx, fh], i) => {
+          const kx = W * fx;
+          const d = (kx - dripX) / (220 * u);
+          const push = Math.abs(d) < 3 ? Math.sign(d || 1) * Math.exp(-d * d * 0.3) * (drip && drip.moving ? 1 : 0.5) : 0;
+          kelpLean[i] = (kelpLean[i] || 0) + (push - (kelpLean[i] || 0)) * Math.min(1, dt * 2.5);
+          giantKelp(ng, kx, H * 0.86, H * fh, u * 1.15, { t, phase: fx * 4 + i * 0.7, lean: kelpLean[i], stalk, leaf, leafHi, bulb, width: 10 });
+        });
+        g.save();
+        g.filter = `blur(${(2.2 * u).toFixed(1)}px)`;
+        g.drawImage(near, 0, 0, W, H);
+        g.filter = 'none';
+        g.restore();
+      }
+      // marine snow drifting through the whole scene
+      g.save();
+      for (const p of snow) {
+        p.y += (3 + p.z * 9) * u * dt;
+        p.x += (Math.sin(t * 0.3 + p.ph) * 4 + 3) * u * dt;
+        if (p.y > H * 0.86) p.y = -5;
+        if (p.x > W + 5) p.x = -5;
+        g.fillStyle = `rgba(235,250,255,${(0.12 + p.z * 0.28) * (0.5 + day * 0.5)})`;
+        g.beginPath();
+        g.arc(p.x, p.y, (0.8 + p.z * 2.2) * u, 0, TAU);
+        g.fill();
+      }
+      g.restore();
       g.drawImage(cache.mid, 0, 0, W, H);
       if (o.dark > 0.01) {
         g.save();
