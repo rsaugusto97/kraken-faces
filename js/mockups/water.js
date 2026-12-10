@@ -241,11 +241,11 @@ function frame(dt) {
       sy = 1 + k;
     }
     // shadow on the sand
-    const lift = L.ground - D.y;
+    const lift = (L.groundAt ? L.groundAt(D.x) + 10 * L.u : L.ground) - D.y;
     if (visible && D.doing !== 'read' && D.doing !== 'nap') {
       g.fillStyle = `rgba(40,30,20,${0.22 * clamp(1 - lift / (200 * L.u))})`;
       g.beginPath();
-      g.ellipse(D.x, L.ground + 6 * L.u, 70 * L.u * sx, 12 * L.u, 0, 0, Math.PI * 2);
+      g.ellipse(D.x, (L.groundAt ? L.groundAt(D.x) + 12 * L.u : L.ground + 6 * L.u), 70 * L.u * sx, 12 * L.u, 0, 0, Math.PI * 2);
       g.fill();
     }
     g.save();

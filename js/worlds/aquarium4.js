@@ -145,10 +145,6 @@ function paintMid(L) {
     const s = (26 + r() * 30) * u;
     for (let k = 0; k < 5; k++) ball(g, x + (r() - 0.5) * s * 1.6, y - r() * s, s * (0.4 + r() * 0.4), p[0], p[1], p[2]);
   }
-  for (let i = 0; i < 6; i++) {
-    const x = [0.06, 0.14, 0.3, 0.66, 0.74, 0.97][i] * W;
-    kelpStalk(g, x, H * 0.84, H * (0.55 + r() * 0.3), u * 1.2, '#2c8a6e', '#3fae82', r() * 6);
-  }
   g.filter = 'none';
   return c;
 }
@@ -229,17 +225,26 @@ function paintFront(L) {
   const { W, H, u, dpr } = L;
   const { c, g } = makeLayer(W, H, dpr);
   g.filter = `blur(${(14 * u).toFixed(1)}px)`;
-  const pk = ['#ffb0c8', '#e05a8a', '#7a2a50'];
-  for (let i = 0; i < 7; i++) ball(g, W * 0.02 + i * 40 * u, H + 10 * u - (i % 3) * 50 * u, (70 + (i % 2) * 40) * u, pk[0], pk[1], pk[2]);
-  g.fillStyle = '#1f6a5a';
-  for (let i = 0; i < 9; i++) {
-    const x = W * 0.92 + i * 22 * u;
+  // seagrass blades bottom-left, a coral fan and grass bottom-right, all close to the lens
+  const blade = (x, h, lean, col) => {
+    g.fillStyle = col;
     g.beginPath();
-    g.moveTo(x - 12 * u, H + 20 * u);
-    g.quadraticCurveTo(x - 30 * u, H * 0.8, x - 60 * u + i * 6 * u, H * 0.62 + (i % 3) * 40 * u);
-    g.quadraticCurveTo(x - 10 * u, H * 0.8, x + 12 * u, H + 20 * u);
+    g.moveTo(x - 14 * u, H + 20 * u);
+    g.quadraticCurveTo(x + lean * 0.3, H - h * 0.5, x + lean, H - h);
+    g.quadraticCurveTo(x + lean * 0.3 + 10 * u, H - h * 0.5, x + 14 * u, H + 20 * u);
     g.fill();
-  }
+  };
+  for (let i = 0; i < 8; i++) blade(W * 0.015 + i * 26 * u, (240 + (i % 3) * 90) * u, (i - 3) * 22 * u, i % 2 ? '#1f6a5a' : '#2a7d66');
+  const fan = g.createRadialGradient(W * 0.97, H * 1.02, 10 * u, W * 0.97, H * 1.02, 200 * u);
+  fan.addColorStop(0, '#ff9ec0');
+  fan.addColorStop(1, 'rgba(210,80,130,0.85)');
+  g.fillStyle = fan;
+  g.beginPath();
+  g.moveTo(W * 0.98, H + 20 * u);
+  g.bezierCurveTo(W * 0.98 - 190 * u, H - 40 * u, W * 0.98 - 140 * u, H - 220 * u, W * 0.98, H - 210 * u);
+  g.bezierCurveTo(W * 0.98 + 150 * u, H - 210 * u, W * 0.98 + 160 * u, H - 40 * u, W * 0.98, H + 20 * u);
+  g.fill();
+  for (let i = 0; i < 4; i++) blade(W * 0.86 + i * 22 * u, (160 + (i % 2) * 70) * u, (i - 1) * 20 * u, '#235f55');
   g.filter = 'none';
   return c;
 }
@@ -349,9 +354,22 @@ function drawPipe(g, L, flow, travel) {
   g.ellipse(mx - 8 * u, ey, 9 * u, 46 * u, 0, 0, TAU);
   g.fill();
   // a brass stand into the sand
-  g.fillStyle = brass(x - 40 * u, x, true);
+  const sx = x - 110 * u;
+  const sb = L.groundAt(sx) + 14 * u;
+  g.fillStyle = 'rgba(80,60,30,0.25)';
   g.beginPath();
-  g.roundRect(x - 34 * u, ey + 24 * u, 24 * u, L.groundAt(x - 22 * u) - ey - 14 * u, 8 * u);
+  g.ellipse(sx, sb + 4 * u, 70 * u, 12 * u, 0, 0, TAU);
+  g.fill();
+  g.fillStyle = brass(sx - 14 * u, sx + 14 * u, true);
+  g.beginPath();
+  g.roundRect(sx - 14 * u, ey + 20 * u, 28 * u, sb - ey - 20 * u, 8 * u);
+  g.fill();
+  g.beginPath();
+  g.ellipse(sx, sb, 46 * u, 12 * u, 0, 0, TAU);
+  g.fill();
+  g.fillStyle = brass(sx - 30 * u, sx + 30 * u, true);
+  g.beginPath();
+  g.roundRect(sx - 30 * u, ey + 16 * u, 60 * u, 16 * u, 6 * u);
   g.fill();
 }
 
@@ -366,10 +384,15 @@ export function createAquariumDesk() {
   const fish = [];
   let flow = 0;
   let flash = 0;
+  let live = null;
+  let garden = 0.6;
 
   function setup(L) {
     const { W, H, u } = L;
     cache = { W, H, dpr: L.dpr, far: paintFar(L), mid: paintMid(L), ground: paintGround(L), front: paintFront(L) };
+    live = document.createElement('canvas');
+    live.width = Math.ceil(W / 4);
+    live.height = Math.ceil(H / 4);
     bokeh.length = 0;
     for (let i = 0; i < 26; i++) bokeh.push({ x: R0() * W, y: R0() * H, r: between(6, 30) * u, a: between(0.05, 0.16), v: between(4, 14) * u, ph: R0() * TAU });
     fish.length = 0;
@@ -378,9 +401,9 @@ export function createAquariumDesk() {
       { body: '#c46cf0', belly: '#ffd0ff', fin: '#ffcf3f', len: 42 },
       { body: '#ff8a3c', belly: '#ffd2a8', fin: '#ff6a1c', stripes: '#ffffff', len: 46 },
     ];
-    for (let i = 0; i < 3; i++) {
-      const f = { sp: sp[i], s: between(1.2, 1.6), x: between(W * 0.2, W * 0.8), vx: between(30, 50) * u * (i % 2 ? 1 : -1), vy: 0, ph: R0() * TAU, wag: 6, flee: 0 };
-      f.base = between(H * 0.2, H * 0.45);
+    for (let i = 0; i < 5; i++) {
+      const f = { far: i >= 2, sp: sp[i % 3], s: i >= 2 ? between(0.8, 1.0) : between(1.5, 1.9), x: between(W * 0.2, W * 0.8), vx: between(30, 50) * u * (i % 2 ? 1 : -1), vy: 0, ph: R0() * TAU, wag: 6, flee: 0 };
+      f.base = i >= 2 ? between(H * 0.25, H * 0.55) : between(H * 0.18, H * 0.4);
       f.y = f.base;
       f.cruise = Math.abs(f.vx);
       f.flip = Math.sign(f.vx);
@@ -408,7 +431,7 @@ export function createAquariumDesk() {
         scale: 1.0 * u,
         board: { x: W * 0.03, y: H * 0.06, w: 320 * u },
         spots: {
-          hatch: { x: mouth.x - 140 * u, y: groundAt(mouth.x - 140 * u) + 10 * u },
+          hatch: { x: mouth.x - 230 * u, y: groundAt(mouth.x - 230 * u) + 10 * u },
           middle: spot(0.48), garden: spot(0.62), rock: spot(0.4), bed: spot(0.34), board: spot(0.3), rug: spot(0.55),
         },
       };
@@ -460,15 +483,31 @@ export function createAquariumDesk() {
       g.globalAlpha = 1 - o.dark * 0.5;
       g.drawImage(cache.far, 0, 0, W, H);
       g.restore();
-      // fish swim in the middle distance
+      // the middle distance lives: kelp swaying and far fish, drawn small then scaled up
+      // so they sit softly out of focus
+      const lg2 = live.getContext('2d');
+      lg2.setTransform(1, 0, 0, 1, 0, 0);
+      lg2.clearRect(0, 0, live.width, live.height);
+      lg2.setTransform(0.25, 0, 0, 0.25, 0, 0);
+      const kelpCol = rgb(mix(mix(hex('#2c8a6e'), hex('#2a86b0'), 0.35), hex('#0e3a44'), o.dark * 0.7));
+      const leafCol = rgb(mix(mix(hex('#45b585'), hex('#3a9ec4'), 0.35), hex('#14504c'), o.dark * 0.7));
+      [[0.05, 0.62], [0.13, 0.78], [0.27, 0.58], [0.69, 0.7], [0.77, 0.55], [0.97, 0.66]].forEach(([fx, fh], i) => {
+        kelpStalk(lg2, W * fx, H * 0.86, H * fh, u * 1.25, kelpCol, leafCol, t * 0.55 + i * 1.7, Math.sin(t * 0.3 + i) * 0.4);
+      });
       for (const f of fish) {
         f.x += f.vx * dt;
         f.y = f.base + Math.sin(t * 0.5 + f.ph) * 20 * u;
         if ((f.x > W + 150 * u && f.vx > 0) || (f.x < -150 * u && f.vx < 0)) f.vx = -f.vx;
         f.flip += (Math.sign(f.vx) - f.flip) * Math.min(1, dt * 4);
-        drawFish(g, f, t, u, 0);
+        if (f.far) drawFish(lg2, f, t, u, 0);
       }
       g.drawImage(cache.mid, 0, 0, W, H);
+      g.save();
+      g.globalAlpha = 0.8;
+      g.filter = `blur(${(5 * u).toFixed(1)}px)`;
+      g.drawImage(live, 0, 0, W, H);
+      g.filter = 'none';
+      g.restore();
       // fog between the middle and Drip's mound
       const fg = g.createLinearGradient(0, H * 0.5, 0, H * 0.85);
       fg.addColorStop(0, 'rgba(120,200,235,0)');
@@ -478,11 +517,94 @@ export function createAquariumDesk() {
       g.drawImage(cache.ground, 0, 0, W, H);
       const load = sys && sys.cpuLoad != null ? sys.cpuLoad : 0.25;
       flow += dt * (110 + load * 300) * u;
+      // in-focus details on the mound: swaying sea plants, his garden, a starfish
+      const gy = L.groundAt;
+      const tuft = (x, h, n, cols, ph) => {
+        for (let k = 0; k < n; k++) {
+          const bx = x + (k - n / 2) * 12 * u;
+          const hh = h * (0.65 + ((k * 37) % 10) / 22);
+          const sway = Math.sin(t * 1.1 + ph + k * 0.7) * 12 * u + (k - n / 2) * 8 * u + (drip && drip.visible && drip.moving ? Math.sign(bx - drip.x) * Math.exp(-(((bx - drip.x) / (120 * u)) ** 2)) * 30 * u : 0);
+          const base = gy(bx) + 10 * u;
+          const lg = g.createLinearGradient(0, base - hh, 0, base);
+          lg.addColorStop(0, cols[0]);
+          lg.addColorStop(1, cols[1]);
+          g.fillStyle = lg;
+          g.beginPath();
+          g.moveTo(bx - 8 * u, base);
+          g.quadraticCurveTo(bx - 6 * u + sway * 0.4, base - hh * 0.55, bx + sway, base - hh);
+          g.quadraticCurveTo(bx + 6 * u + sway * 0.4, base - hh * 0.55, bx + 8 * u, base);
+          g.fill();
+        }
+      };
+      tuft(W * 0.155, 130 * u, 7, ['#8ee89a', '#2e8f58'], 0);
+      tuft(W * 0.245, 85 * u, 5, ['#9ff0d0', '#2f8f78'], 2);
+      tuft(W * 0.725, 110 * u, 6, ['#8ee89a', '#2e8f58'], 4);
+      const bubbleClump = (x, s, pal) => {
+        const pts = [[-0.5, 0.1, 0.5], [0.4, 0.15, 0.45], [0, -0.35, 0.55], [-0.2, 0.3, 0.4], [0.55, -0.2, 0.35]];
+        for (const [dx, dy, r] of pts) {
+          const cx = x + dx * s;
+          const cy = gy(x) - s * 0.35 + dy * s;
+          const bg = g.createRadialGradient(cx - r * s * 0.35, cy - r * s * 0.4, r * s * 0.1, cx, cy, r * s);
+          bg.addColorStop(0, pal[0]);
+          bg.addColorStop(0.55, pal[1]);
+          bg.addColorStop(1, pal[2]);
+          g.fillStyle = bg;
+          g.beginPath();
+          g.arc(cx, cy, r * s, 0, TAU);
+          g.fill();
+        }
+      };
+      bubbleClump(W * 0.2, 46 * u, ['#ffd6e4', '#ff86ad', '#c0507c']);
+      bubbleClump(W * 0.77, 38 * u, ['#e6d6ff', '#a986f0', '#6c4fbf']);
+      // the garden next to his spot: sprouts that grow and flower when he waters them
+      garden = env.home ? env.home.garden : garden;
+      const gx = L.spots.garden.x + 90 * u;
+      for (let k = 0; k < 3; k++) {
+        const x = gx + (k - 1) * 34 * u;
+        const h = (60 + k * 18) * u * (0.6 + garden * 0.8);
+        g.strokeStyle = '#4fbf6e';
+        g.lineWidth = 7 * u;
+        g.beginPath();
+        g.moveTo(x, gy(x) + 6 * u);
+        g.quadraticCurveTo(x + Math.sin(t + k) * 6 * u, gy(x) - h * 0.5, x + Math.sin(t + k) * 8 * u, gy(x) - h);
+        g.stroke();
+        if (garden > 0.5) {
+          const fs = 20 * u * smoothstep(0.5, 0.9, garden);
+          g.fillStyle = ['#ffd27a', '#ff9ec4', '#9fe6ff'][k];
+          for (let pp = 0; pp < 5; pp++) {
+            const a = (pp / 5) * TAU + t * 0.2;
+            g.beginPath();
+            g.arc(x + Math.sin(t + k) * 8 * u + Math.cos(a) * fs * 0.7, gy(x) - h + Math.sin(a) * fs * 0.7, fs * 0.55, 0, TAU);
+            g.fill();
+          }
+          g.fillStyle = '#fff6d6';
+          g.beginPath();
+          g.arc(x + Math.sin(t + k) * 8 * u, gy(x) - h, fs * 0.35, 0, TAU);
+          g.fill();
+        }
+      }
+      // a starfish
+      g.save();
+      g.translate(W * 0.36, gy(W * 0.36) + 46 * u);
+      g.scale(1, 0.55);
+      g.rotate(0.3);
+      g.fillStyle = '#ff9a6b';
+      g.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * TAU - Math.PI / 2;
+        const rr = (k % 2 ? 9 : 22) * u;
+        g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      g.closePath();
+      g.fill();
+      g.restore();
+      for (const f of fish) if (!f.far) drawFish(g, f, t, u, 0);
       drawPipe(g, L, flow, env.travel);
       if (drip && drip.visible) {
         let best = null;
         let bd = 700 * u;
         for (const f of fish) {
+          if (f.far) continue;
           const d = Math.hypot(f.x - drip.x, f.y - drip.headY);
           if (d < bd) {
             bd = d;
@@ -586,6 +708,12 @@ export function createAquariumDesk() {
         g.save();
         g.globalCompositeOperation = 'lighter';
         glow(g, L.mouth.x, L.mouth.y, 200 * u, `rgba(90,220,255,${0.4 * o.dark})`);
+        // the reef glows at night: soft coloured lights in the distance, the pipe, the clumps
+        const lights = [[0.08, 0.72, '255,120,190'], [0.2, 0.3, '120,230,255'], [0.3, 0.7, '190,140,255'], [0.62, 0.72, '255,170,120'], [0.7, 0.35, '120,255,220'], [0.82, 0.74, '255,120,190'], [0.95, 0.7, '190,140,255'], [0.45, 0.25, '120,230,255']];
+        lights.forEach(([fx, fy, col], i) => glow(g, W * fx, H * fy, (90 + (i % 3) * 40) * u, `rgba(${col},${o.dark * (0.22 + 0.12 * Math.sin(t * 0.9 + i * 1.3))})`));
+        glow(g, W * 0.2, L.groundAt(W * 0.2) - 20 * u, 70 * u, `rgba(255,140,190,${0.35 * o.dark})`);
+        glow(g, W * 0.77, L.groundAt(W * 0.77) - 20 * u, 60 * u, `rgba(190,150,255,${0.35 * o.dark})`);
+        for (const f of [0.2, 0.5, 0.8]) glow(g, L.pipeX, L.elbowY * f, 90 * u, `rgba(90,220,255,${0.18 * o.dark})`);
         g.restore();
       }
       if (env.flash != null) flash = Math.max(flash, env.flash);
