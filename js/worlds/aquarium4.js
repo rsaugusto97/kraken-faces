@@ -11,6 +11,7 @@ import { createView, outside } from './common.js';
 import { drawFish, glow, surface } from './aquarium2.js';
 import { ROCKS, mossyBoulder, pebbles } from './rocks.js';
 import { giantKelp } from './kelp.js';
+import { createSeaLife } from './sealife.js';
 
 const C = {
   top: hex('#5cc8f0'), mid: hex('#1f86c6'), deep: hex('#0b3d78'),
@@ -640,7 +641,8 @@ function drawPipe(g, L, flow, travel) {
   g.fill();
 }
 
-export function createAquariumDesk() {
+export function createAquariumDesk(opts = {}) {
+  const life = createSeaLife({ demo: !!opts.demoLife });
   const view = createView();
   let cache = null;
   const bokeh = [];
@@ -945,27 +947,6 @@ export function createAquariumDesk() {
       g.fillStyle = fg;
       g.fillRect(0, H * 0.5, W, H * 0.35);
       g.drawImage(cache.ground, 0, 0, W, H);
-      // soft prints where Drip lands each hop, fading as the sand settles
-      if (drip && drip.visible && wasMoving && !drip.moving) prints.push({ x: drip.x, y: drip.y, a: 1 });
-      wasMoving = !!(drip && drip.moving);
-      for (let i = prints.length - 1; i >= 0; i--) {
-        const pr = prints[i];
-        pr.a -= dt / 9;
-        if (pr.a <= 0) {
-          prints.splice(i, 1);
-          continue;
-        }
-        const rx = 48 * u;
-        g.fillStyle = `rgba(170,125,70,${0.22 * pr.a})`;
-        g.beginPath();
-        g.ellipse(pr.x, pr.y + 3 * u, rx, rx * 0.22, 0, 0, TAU);
-        g.fill();
-        g.strokeStyle = `rgba(255,250,235,${0.5 * pr.a})`;
-        g.lineWidth = 2.5 * u;
-        g.beginPath();
-        g.ellipse(pr.x, pr.y + 5 * u, rx * 1.05, rx * 0.26, 0, 0.1, Math.PI - 0.1);
-        g.stroke();
-      }
       // caustics dancing over the sand, strongest in the sun pool around Drip
       if (day > 0.05) {
         const gyc = L.groundAt;
@@ -1004,7 +985,7 @@ export function createAquariumDesk() {
         for (let k = 0; k < n; k++) {
           const bx = x + (k - n / 2) * 12 * u;
           const hh = h * (0.65 + ((k * 37) % 10) / 22);
-          const sway = Math.sin(t * 1.1 + ph + k * 0.7) * 12 * u + (k - n / 2) * 8 * u + (drip && drip.visible && drip.moving ? Math.sign(bx - drip.x) * Math.exp(-(((bx - drip.x) / (120 * u)) ** 2)) * 30 * u : 0);
+          const sway = Math.sin(t * 1.1 + ph + k * 0.7) * 12 * u + (k - n / 2) * 8 * u + (drip && drip.visible ? Math.sign(bx - drip.x) * Math.exp(-(((bx - drip.x) / (110 * u)) ** 2)) * (drip.moving ? 34 : 12) * u : 0);
           const base = gy(bx) + 10 * u;
           const lg = g.createLinearGradient(0, base - hh, 0, base);
           lg.addColorStop(0, cols[0]);
@@ -1020,6 +1001,13 @@ export function createAquariumDesk() {
       tuft(W * 0.155, 130 * u, 7, ['#8ee89a', '#2e8f58'], 0);
       tuft(W * 0.245, 85 * u, 5, ['#9ff0d0', '#2f8f78'], 2);
       tuft(W * 0.725, 110 * u, 6, ['#8ee89a', '#2e8f58'], 4);
+      // low tufts scattered along Drip's path, so the ground stirs as he passes
+      tuft(W * 0.315, 60 * u, 4, ['#a6f0b0', '#3a9a64'], 1);
+      tuft(W * 0.395, 48 * u, 3, ['#9ff0d0', '#2f8f78'], 3);
+      tuft(W * 0.455, 70 * u, 5, ['#a6f0b0', '#3a9a64'], 5);
+      tuft(W * 0.525, 52 * u, 4, ['#8ee89a', '#2e8f58'], 6);
+      tuft(W * 0.6, 66 * u, 4, ['#9ff0d0', '#2f8f78'], 7);
+      tuft(W * 0.665, 46 * u, 3, ['#a6f0b0', '#3a9a64'], 8);
       const bubbleClump = (x, s, pal) => {
         const pts = [[-0.5, 0.1, 0.5], [0.4, 0.15, 0.45], [0, -0.35, 0.55], [-0.2, 0.3, 0.4], [0.55, -0.2, 0.35]];
         for (const [dx, dy, r] of pts) {
@@ -1079,6 +1067,10 @@ export function createAquariumDesk() {
       g.closePath();
       g.fill();
       g.restore();
+      // the residents: crab on the sand, turtle, seahorse, puffer and jellies in the water
+      life.step(dt, t, L, drip, o);
+      life.drawFloor(g, t, L);
+      life.drawMid(g, t, L, o);
       for (const f of fish) if (!f.far) drawFish(g, f, t, u, 0);
       drawPipe(g, L, flow, env.travel);
       if (drip && drip.visible) {
@@ -1093,7 +1085,9 @@ export function createAquariumDesk() {
           }
         }
         if (best) L.lookAt = { x: best.x, y: best.y };
+        if (life.lookAt) L.lookAt = { x: life.lookAt.x, y: life.lookAt.y };
       }
+      for (const ev of life.events) L.events.push(ev);
       if (drip && drip.landed) {
         for (let k = 0; k < 18; k++) {
           const a = Math.PI + R0() * Math.PI;

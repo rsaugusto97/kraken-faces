@@ -44,7 +44,7 @@ if (q.get('fx')) {
   fx = createFx(glc);
 }
 const V3 = q.get('v') === '3' || q.get('v') === '4';
-const world = (q.get('v') === '4' ? createV4 : V3 ? createV3 : createV2)({ theme, turtleAt: q.get('turtle') != null ? Number(q.get('turtle')) : 999, turtleDir: Number(q.get('tdir') || 1), turtleY: null });
+const world = (q.get('v') === '4' ? createV4 : V3 ? createV3 : createV2)({ theme, turtleAt: q.get('turtle') != null ? Number(q.get('turtle')) : 999, turtleDir: Number(q.get('tdir') || 1), turtleY: null, demoLife: q.get('life') === 'demo' });
 const pet = createPet();
 const care = createCare();
 const box = document.createElement('canvas');
@@ -252,12 +252,14 @@ function frame(dt) {
       sx = 1 - k;
       sy = 1 + k;
     }
-    // shadow on the sand
-    const lift = (L.groundAt ? L.groundAt(D.x) + 10 * L.u : L.ground) - D.y;
+    // shadow on the sand: stays on the ground, shrinks and fades as he rises
+    const floorY = L.groundAt ? L.groundAt(D.x) + 10 * L.u : L.ground;
+    const lift = Math.max(0, floorY - D.y);
+    const k = clamp(1 - lift / (160 * L.u));
     if (visible && D.doing !== 'read' && D.doing !== 'nap') {
-      g.fillStyle = `rgba(40,30,20,${0.22 * clamp(1 - lift / (200 * L.u))})`;
+      g.fillStyle = `rgba(40,30,20,${0.24 * (0.35 + 0.65 * k)})`;
       g.beginPath();
-      g.ellipse(D.x, (L.groundAt ? L.groundAt(D.x) + 12 * L.u : L.ground + 6 * L.u), 70 * L.u * sx, 12 * L.u, 0, 0, Math.PI * 2);
+      g.ellipse(D.x, floorY + 2 * L.u, 66 * L.u * sx * (0.55 + 0.45 * k), 11 * L.u * (0.55 + 0.45 * k), 0, 0, Math.PI * 2);
       g.fill();
     }
     g.save();
