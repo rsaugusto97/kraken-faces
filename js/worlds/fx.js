@@ -38,13 +38,13 @@ void main(){
     float w = 1.0 - float(k)/16.0;
     float sl = dot(s, vec3(0.299,0.587,0.114)); b += s * smoothstep(0.82, 1.0, sl) * w; wsum += w;
   }
-  c += b/wsum * (0.35 + dark*1.4);
+  c += b/wsum * (0.3 + dark*0.45);
   float day = 1.0 - dark;
   // caustics: strong on the sand, faint in open water
   vec2 cp = vec2(uv.x*aspect, uv.y*2.2) * 1.3;
   float ca = caustic(cp + vec2(0.0, t*0.05));
   float floorMask = smoothstep(floorY-0.06, floorY+0.04, uv.y);
-  c += sunCol * vec3(1.0,0.98,0.85) * ca * (0.22*floorMask + 0.05*under) * day * (1.0-storm*0.7);
+  c += sunCol * vec3(1.0,0.98,0.85) * ca * (0.1*floorMask + 0.03*under) * day * (1.0-storm*0.7);
   c += vec3(0.5,0.7,1.0) * ca * 0.08 * floorMask * moon;
   // light shafts from the sun above, flickering with the waves
   vec2 src = vec2(mix(0.5, sunX, day), -0.25);

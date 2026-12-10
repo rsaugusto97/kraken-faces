@@ -633,7 +633,7 @@ export function createReefSets() {
       if (sunA > 0.02) {
         const sx = (L.light ? L.light.sunX : 0.4) * W;
         const col = K.hot > 0.3 ? '255,226,150' : K.smoke > 0.3 ? '255,170,90' : '235,250,255';
-        draw(sx, sunA * (0.85 - K.uv * 0.2) * (1 - K.hot * 0.3), col, 13, 1.5, H * 0.95);
+        draw(sx, sunA * (0.85 - K.uv * 0.2) * (1 - K.hot * 0.3), col, 13, 1.5, H * 0.78);
         // UV: hard rainbow-edged flare across the water
         if (K.uv > 0.05) {
           const cx = W * 0.5;
@@ -696,7 +696,7 @@ export function createReefSets() {
       // ---- caustics: a bright net of light rippling over the sand ----
       const sunA = k.sun * (1 - o.dark);
       const moonA = K.nightclear * smoothstep(0.3, 0.9, o.dark) * 0.6;
-      const ca = Math.max(sunA * 0.72 * (1 + K.uv * 0.3), moonA) * (1 - snowGround * 0.4);
+      const ca = Math.max(sunA * 0.6, moonA) * (1 - snowGround * 0.4);
       if (ca > 0.02 && tiles) {
         g.save();
         g.beginPath();
@@ -734,7 +734,7 @@ export function createReefSets() {
           const py = drip.y + 10 * u;
           const pr = 300 * u;
           const pg = g.createRadialGradient(px, py, 0, px, py, pr);
-          pg.addColorStop(0, `rgba(${col.join(',')},${0.14 * sunA})`);
+          pg.addColorStop(0, `rgba(${col.join(',')},${0.07 * sunA})`);
           pg.addColorStop(1, `rgba(${col.join(',')},0)`);
           g.translate(px, py);
           g.scale(1, 0.3);
@@ -1286,30 +1286,55 @@ export function createReefSets() {
       g.restore();
     },
 
+    /** Behind Drip: smoke turns the whole reef a dusty amber, thicker with distance. */
+    backGrade(g, L, t, o) {
+      if (K.smoke < 0.02) return;
+      const { W, H } = L;
+      const a = K.smoke;
+      g.save();
+      // everything takes on the smoke's hue, keeping its light and shade
+      g.globalCompositeOperation = 'color';
+      g.fillStyle = `rgba(205,125,65,${0.85 * a})`;
+      g.fillRect(0, 0, W, H);
+      // and a thick, warm haze that swallows the distance (the near sand shows through more)
+      g.globalCompositeOperation = 'source-over';
+      const hg = g.createLinearGradient(0, 0, 0, H);
+      hg.addColorStop(0, `rgba(225,150,90,${0.6 * a})`);
+      hg.addColorStop(0.5, `rgba(205,135,85,${0.42 * a})`);
+      hg.addColorStop(0.8, `rgba(190,125,80,${0.25 * a})`);
+      hg.addColorStop(1, `rgba(170,110,70,${0.15 * a})`);
+      g.fillStyle = hg;
+      g.fillRect(0, 0, W, H);
+      g.restore();
+      void t;
+      void o;
+    },
+
     /** After the grade: what glows through fog, smoke and the night. */
     post(g, L, t, o) {
       const { W, H, u } = L;
       g.save();
-      // smoke: an orange-brown haze, thicker with distance, and a dim red sun
+      // smoke: Drip is in front of most of it (see backGrade); a thin veil and the dim red sun
       if (K.smoke > 0.02) {
         const a = K.smoke;
-        g.globalCompositeOperation = 'multiply';
-        g.fillStyle = `rgba(230,150,90,${0.55 * a})`;
+        // the near things (grass, the close boulder) take a little of the amber too
+        g.globalCompositeOperation = 'color';
+        g.fillStyle = `rgba(205,125,65,${0.3 * a})`;
         g.fillRect(0, 0, W, H);
         g.globalCompositeOperation = 'source-over';
         const hg = g.createLinearGradient(0, 0, 0, H);
-        hg.addColorStop(0, `rgba(205,120,60,${0.5 * a})`);
-        hg.addColorStop(0.55, `rgba(185,110,60,${0.32 * a})`);
-        hg.addColorStop(1, `rgba(150,90,50,${0.18 * a})`);
+        hg.addColorStop(0, `rgba(215,140,80,${0.3 * a})`);
+        hg.addColorStop(0.6, `rgba(200,130,80,${0.1 * a})`);
+        hg.addColorStop(1, `rgba(170,110,70,${0.12 * a})`);
         g.fillStyle = hg;
         g.fillRect(0, 0, W, H);
         const sx = (L.light ? L.light.sunX : 0.4) * W;
-        const sg = g.createRadialGradient(sx, L.surfaceY + 30 * u, 0, sx, L.surfaceY + 30 * u, 70 * u);
-        sg.addColorStop(0, `rgba(255,190,120,${0.8 * a * (1 - o.dark)})`);
-        sg.addColorStop(0.45, `rgba(255,150,80,${0.4 * a * (1 - o.dark)})`);
+        const sg = g.createRadialGradient(sx, L.surfaceY + 30 * u, 0, sx, L.surfaceY + 30 * u, 90 * u);
+        sg.addColorStop(0, `rgba(255,200,130,${0.7 * a * (1 - o.dark)})`);
+        sg.addColorStop(0.45, `rgba(255,150,80,${0.35 * a * (1 - o.dark)})`);
         sg.addColorStop(1, 'rgba(255,150,80,0)');
         g.fillStyle = sg;
-        g.fillRect(sx - 70 * u, 0, 140 * u, 140 * u);
+        g.fillRect(sx - 90 * u, 0, 180 * u, 180 * u);
       }
       // hot: everything warms to gold
       if (K.hot > 0.02) {

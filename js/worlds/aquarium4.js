@@ -1511,6 +1511,8 @@ export function createAquariumDesk(opts = {}) {
         g.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3, 0, TAU);
         g.fill();
       }
+      // grades that belong to the world behind Drip, not to him (smoke's amber)
+      sets.backGrade(g, L, env.t, L.o || {});
     },
     front(g, env, L) {
       const { t, dt } = env;
