@@ -8,6 +8,7 @@ import { PALETTES } from './faces/lava.js';
 import { searchPlaces } from './weather.js';
 import { fmtClock } from './util.js';
 import { OUTFITS, readCare, unlockedBy } from './care.js';
+import { startPcSync } from './pcsync.js';
 
 const $ = (id) => document.getElementById(id);
 const getPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
@@ -263,6 +264,22 @@ export function initConfig() {
     const d = new Date(Date.now() + offsetHours * 3600 * 1000);
     $('simTimeOut').textContent = offsetHours === 0 ? 'now' : `${offsetHours > 0 ? '+' : ''}${offsetHours}h · ${fmtClock(d, s.clock24)}`;
   });
+
+  // ---- PC lighting helper ----
+  const SYNC_MSG = {
+    off: 'Off.',
+    online: 'Connected. Changing the lava colours here changes your PC lighting too.',
+    offline: 'Can’t reach the helper. Start rgb/theme_sync.py serve on this PC.',
+  };
+  const sync = startPcSync({
+    getSettings: () => s,
+    setSettings: (next) => {
+      s = next;
+      refresh();
+    },
+    onStatus: (st) => ($('syncStatus').textContent = SYNC_MSG[st]),
+  });
+  $('paletteSelect').addEventListener('change', () => setTimeout(sync.check, 0));
 
   onSettingsChanged(
     () => s,

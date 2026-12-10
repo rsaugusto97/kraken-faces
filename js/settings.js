@@ -48,6 +48,7 @@ export const DEFAULTS = {
     warn: 5,
   },
   pet: { name: 'Drip', sleepFrom: '00:30', sleepTo: '07:30', hot: 80, water: 60, outfit: 'auto', birthday: '' },
+  pcSync: { enabled: false, live: false, port: 6744 },
 };
 
 const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);

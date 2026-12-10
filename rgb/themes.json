@@ -1,0 +1,21 @@
+{
+  "_comment": "One entry per lava-lamp palette in js/faces/lava.js (same ids). 'gradient' copies that palette's blob stops, so the fans/GPU/RAM show the same cool-to-hot colours as the cooler. 'static' is the single colour to use for parts that only take one colour (and for presets you set by hand in NZXT CAM and L-Connect).",
+  "thermal": {
+    "name": "Thermal",
+    "static": "#7c5cff",
+    "accent": "#ff7a2f",
+    "gradient": [[0, "#2fc4ff"], [0.4, "#7c5cff"], [0.68, "#ff7a2f"], [1, "#ff2a2a"]]
+  },
+  "ocean": {
+    "name": "Ocean",
+    "static": "#12c2c9",
+    "accent": "#1d6bff",
+    "gradient": [[0, "#1d6bff"], [0.5, "#12c2c9"], [1, "#7cffb2"]]
+  },
+  "synth": {
+    "name": "Synthwave",
+    "static": "#ff3fb4",
+    "accent": "#7b2cff",
+    "gradient": [[0, "#7b2cff"], [0.5, "#ff3fb4"], [1, "#ff8a3d"]]
+  }
+}

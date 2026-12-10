@@ -1,1 +1,3 @@
 *.zip
+rgb/config.json
+__pycache__/
