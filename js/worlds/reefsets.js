@@ -493,6 +493,59 @@ export function createReefSets() {
       const k = w();
       const sunX = (L.light ? L.light.sunX : 0.4) * W;
       g.save();
+      // ---- the surface band: the underside of the water, lit from above, always moving ----
+      {
+        const day = 1 - o.dark;
+        const calm = 1 - Math.max(K.heavyrain, K.storm, K.windy * 0.8);
+        const sy = L.surfaceY;
+        const bh = 90 * u;
+        g.globalCompositeOperation = 'lighter';
+        const bg2 = g.createLinearGradient(0, sy, 0, sy + bh);
+        const tint = o.dark > 0.5 ? '120,160,230' : '200,235,255';
+        bg2.addColorStop(0, `rgba(${tint},${0.22 * day + 0.08})`);
+        bg2.addColorStop(1, `rgba(${tint},0)`);
+        g.fillStyle = bg2;
+        g.fillRect(0, sy, W, bh);
+        // rippling highlight lines: the surface's undulations catching the light
+        g.lineCap = 'round';
+        for (let row = 0; row < 4; row++) {
+          const yy = sy + (8 + row * 14) * u;
+          const amp = (2.5 + row) * u;
+          const a = (0.26 - row * 0.05) * (0.45 + 0.55 * day);
+          g.lineWidth = (1.8 - row * 0.3) * u;
+          g.strokeStyle = `rgba(${tint},${a})`;
+          g.beginPath();
+          // broken into dashes so it reads as glints on moving water, not a ruled line
+          for (let x = 0; x < W; x += 6 * u) {
+            const f = x / (90 * u);
+            const y = yy + Math.sin(f + t * (0.9 + row * 0.2) + row * 1.7) * amp + Math.sin(f * 2.7 - t * 1.3 + row) * amp * 0.4;
+            const on = Math.sin(f * 1.9 + t * 0.6 + row * 2.2) > -0.1;
+            on ? g.lineTo(x, y) : g.moveTo(x, y);
+          }
+          g.stroke();
+        }
+        // the bright meniscus where water meets air
+        g.fillStyle = `rgba(230,245,255,${0.35 * day + 0.15})`;
+        g.fillRect(0, sy, W, 1.6 * u);
+        // now and then a ring spreads from a drip or a fish touching the surface (calm water)
+        if (calm > 0.3 && K.rain + K.nightrain + K.heavyrain + K.storm + K.hail < 0.3) {
+          for (let i = 0; i < 4; i++) {
+            const cyc = 7 + i * 1.3;
+            const p = ((t + i * 2.9) % cyc) / cyc;
+            if (p > 0.6) continue;
+            const q = p / 0.6;
+            const seed = Math.floor((t + i * 2.9) / cyc) * 7.31 + i * 3.7;
+            const rx0 = W * (0.1 + (Math.sin(seed) * 0.5 + 0.5) * 0.8);
+            const rr = (20 + q * 170) * u;
+            g.lineWidth = 1.6 * u;
+            g.strokeStyle = `rgba(${tint},${0.4 * (1 - q) * calm * (0.5 + 0.5 * day)})`;
+            g.beginPath();
+            g.ellipse(rx0, sy + 22 * u, rr, rr * 0.14, 0, 0, TAU);
+            g.stroke();
+          }
+        }
+        g.globalCompositeOperation = 'source-over';
+      }
       // ---- the sun: a white-hot hotspot breaking through the ripples ----
       if (k.sun > 0.02 && o.dark < 0.9) {
         const a = k.sun * (1 - o.dark) * (1 - K.uv * 0.3);
@@ -519,85 +572,6 @@ export function createReefSets() {
           g.ellipse(x, y, (6 + tw * 8) * u, (1.5 + tw) * u, 0, 0, TAU);
           g.fill();
         }
-      }
-      // ---- the moon in its window: a broken silver shimmer just under the surface, ----
-      // ---- ripple rings spreading wide around it across the surface band ----
-      if (K.nightclear > 0.02 && o.dark > 0.3) {
-        const lm = L.light || {};
-        // phase and height matter, but a clear night always shows the moon's shimmer
-        const lit = 0.75 + 0.25 * (lm.moonLit ?? 0.7);
-        const a = K.nightclear * smoothstep(0.3, 0.9, o.dark) * lit * (0.8 + 0.2 * (lm.moonUp ?? 1));
-        const mx = W * clamp(lm.moonUp > 0.2 ? lm.moonX ?? 0.47 : 0.47, 0.3, 0.62);
-        const my = L.surfaceY + 52 * u;
-        moonAt = mx / W;
-        g.globalCompositeOperation = 'lighter';
-        // Snell's window: a soft wide glow of sky
-        const wg = g.createRadialGradient(mx, my, 0, mx, my, 560 * u);
-        wg.addColorStop(0, `rgba(150,185,250,${0.4 * a})`);
-        wg.addColorStop(0.35, `rgba(100,140,230,${0.16 * a})`);
-        wg.addColorStop(1, 'rgba(90,120,200,0)');
-        g.fillStyle = wg;
-        g.save();
-        g.translate(mx, my);
-        g.scale(1, 0.24);
-        g.translate(-mx, -my);
-        g.fillRect(mx - 560 * u, my - 560 * u, 1120 * u, 1120 * u);
-        g.restore();
-        // the ripple rings: many, wide and flat, each a bright broken arc that wavers
-        g.lineCap = 'round';
-        const NR = 9;
-        for (let i = 0; i < NR; i++) {
-          const p = (t * 0.035 + i / NR) % 1;
-          const rx = (50 + p * 620) * u;
-          const ry = rx * 0.13;
-          const fade = smoothstep(0, 0.08, p) * (1 - p) ** 1.3;
-          g.lineWidth = (3.4 - p * 1.8) * u;
-          // broken into arcs: brightest on the near (lower) side, where the light catches
-          for (let s2 = 0; s2 < 6; s2++) {
-            const a0 = (s2 / 6) * TAU + Math.sin(i * 3.1 + s2) * 0.3 + t * 0.05;
-            const len = 0.6 + 0.35 * Math.sin(i * 1.7 + s2 * 2.3);
-            const near = 0.55 + 0.45 * Math.sin(a0 + len * 0.5);
-            g.strokeStyle = `rgba(195,220,255,${1.0 * a * fade * near})`;
-            g.beginPath();
-            g.ellipse(mx, my + 4 * u, rx, ry, 0, a0, a0 + len);
-            g.stroke();
-          }
-        }
-        // the moon itself, broken by the ripples into bright wobbling squiggles
-        const mr = 60 * u;
-        g.lineWidth = 3.6 * u;
-        for (let i = -7; i <= 7; i++) {
-          const yy = my - 8 * u + i * mr * 0.12;
-          const half = Math.sqrt(Math.max(0, 1 - (i / 7.5) ** 2)) * mr * 1.3;
-          const off = Math.sin(t * 1.6 + i * 0.9) * 9 * u + Math.sin(t * 0.7 + i * 2.1) * 5 * u;
-          const bright = 0.6 + 0.4 * Math.sin(t * 3.1 + i * 1.3);
-          g.strokeStyle = `rgba(240,246,255,${0.85 * a * bright})`;
-          g.beginPath();
-          // each slice is a little squiggle, not a straight bar
-          for (let q = 0; q <= 10; q++) {
-            const xx = mx + off - half + (q / 10) * half * 2;
-            const y2 = yy + Math.sin(q * 1.4 + t * 4 + i) * 2.2 * u;
-            q ? g.lineTo(xx, y2) : g.moveTo(xx, y2);
-          }
-          g.stroke();
-        }
-        const halo = g.createRadialGradient(mx, my, mr * 0.3, mx, my, mr * 3.2);
-        halo.addColorStop(0, `rgba(225,236,255,${0.55 * a})`);
-        halo.addColorStop(1, 'rgba(220,232,255,0)');
-        g.fillStyle = halo;
-        g.save();
-        g.translate(mx, my);
-        g.scale(1, 0.55);
-        g.translate(-mx, -my);
-        g.fillRect(mx - mr * 3.2, my - mr * 3.2, mr * 6.4, mr * 6.4);
-        g.restore();
-        // a faint bright line where the surface meets the air
-        const lg = g.createLinearGradient(mx - 600 * u, 0, mx + 600 * u, 0);
-        lg.addColorStop(0, 'rgba(170,200,255,0)');
-        lg.addColorStop(0.5, `rgba(190,215,255,${0.5 * a})`);
-        lg.addColorStop(1, 'rgba(170,200,255,0)');
-        g.fillStyle = lg;
-        g.fillRect(mx - 600 * u, L.surfaceY, 1200 * u, 2 * u);
       }
       // ---- a cloud's shadow drifting over the surface ----
       if (K.cloudy > 0.02 || K.smoke > 0.02) {
@@ -1226,6 +1200,92 @@ export function createReefSets() {
       void dt;
     },
 
+    /** The moon's shimmer and its rings, laid over the graded scene so they stay silver. */
+    moonShimmer(g, L, t, o) {
+      const { W, u } = L;
+      g.save();
+      // ---- the moon in its window: a broken silver shimmer just under the surface, ----
+      // ---- ripple rings spreading wide around it across the surface band ----
+      if (K.nightclear > 0.02 && o.dark > 0.3) {
+        const lm = L.light || {};
+        // phase and height matter, but a clear night always shows the moon's shimmer
+        const lit = 0.75 + 0.25 * (lm.moonLit ?? 0.7);
+        const a = K.nightclear * smoothstep(0.3, 0.9, o.dark) * lit * (0.8 + 0.2 * (lm.moonUp ?? 1));
+        const mx = W * clamp(lm.moonUp > 0.2 ? lm.moonX ?? 0.47 : 0.47, 0.3, 0.62);
+        const my = L.surfaceY + 52 * u;
+        moonAt = mx / W;
+        g.globalCompositeOperation = 'lighter';
+        // Snell's window: a soft wide glow of sky
+        const wg = g.createRadialGradient(mx, my, 0, mx, my, 560 * u);
+        wg.addColorStop(0, `rgba(150,185,250,${0.4 * a})`);
+        wg.addColorStop(0.35, `rgba(100,140,230,${0.16 * a})`);
+        wg.addColorStop(1, 'rgba(90,120,200,0)');
+        g.fillStyle = wg;
+        g.save();
+        g.translate(mx, my);
+        g.scale(1, 0.24);
+        g.translate(-mx, -my);
+        g.fillRect(mx - 560 * u, my - 560 * u, 1120 * u, 1120 * u);
+        g.restore();
+        // the ripple rings: many, wide and flat, each a bright broken arc that wavers
+        g.lineCap = 'round';
+        const NR = 9;
+        for (let i = 0; i < NR; i++) {
+          const p = (t * 0.035 + i / NR) % 1;
+          const rx = (50 + p * 620) * u;
+          const ry = rx * 0.13;
+          const fade = smoothstep(0, 0.08, p) * (1 - p) ** 1.3;
+          g.lineWidth = (3.4 - p * 1.8) * u;
+          // broken into arcs: brightest on the near (lower) side, where the light catches
+          for (let s2 = 0; s2 < 6; s2++) {
+            const a0 = (s2 / 6) * TAU + Math.sin(i * 3.1 + s2) * 0.3 + t * 0.05;
+            const len = 0.6 + 0.35 * Math.sin(i * 1.7 + s2 * 2.3);
+            const near = 0.55 + 0.45 * Math.sin(a0 + len * 0.5);
+            g.strokeStyle = `rgba(195,220,255,${1.0 * a * fade * near})`;
+            g.beginPath();
+            g.ellipse(mx, my + 4 * u, rx, ry, 0, a0, a0 + len);
+            g.stroke();
+          }
+        }
+        // the moon itself, broken by the ripples into bright wobbling squiggles
+        const mr = 60 * u;
+        g.lineWidth = 3.6 * u;
+        for (let i = -7; i <= 7; i++) {
+          const yy = my - 8 * u + i * mr * 0.12;
+          const half = Math.sqrt(Math.max(0, 1 - (i / 7.5) ** 2)) * mr * 1.3;
+          const off = Math.sin(t * 1.6 + i * 0.9) * 9 * u + Math.sin(t * 0.7 + i * 2.1) * 5 * u;
+          const bright = 0.6 + 0.4 * Math.sin(t * 3.1 + i * 1.3);
+          g.strokeStyle = `rgba(240,246,255,${0.85 * a * bright})`;
+          g.beginPath();
+          // each slice is a little squiggle, not a straight bar
+          for (let q = 0; q <= 10; q++) {
+            const xx = mx + off - half + (q / 10) * half * 2;
+            const y2 = yy + Math.sin(q * 1.4 + t * 4 + i) * 2.2 * u;
+            q ? g.lineTo(xx, y2) : g.moveTo(xx, y2);
+          }
+          g.stroke();
+        }
+        const halo = g.createRadialGradient(mx, my, mr * 0.3, mx, my, mr * 3.2);
+        halo.addColorStop(0, `rgba(225,236,255,${0.55 * a})`);
+        halo.addColorStop(1, 'rgba(220,232,255,0)');
+        g.fillStyle = halo;
+        g.save();
+        g.translate(mx, my);
+        g.scale(1, 0.55);
+        g.translate(-mx, -my);
+        g.fillRect(mx - mr * 3.2, my - mr * 3.2, mr * 6.4, mr * 6.4);
+        g.restore();
+        // a faint bright line where the surface meets the air
+        const lg = g.createLinearGradient(mx - 600 * u, 0, mx + 600 * u, 0);
+        lg.addColorStop(0, 'rgba(170,200,255,0)');
+        lg.addColorStop(0.5, `rgba(190,215,255,${0.5 * a})`);
+        lg.addColorStop(1, 'rgba(170,200,255,0)');
+        g.fillStyle = lg;
+        g.fillRect(mx - 600 * u, L.surfaceY, 1200 * u, 2 * u);
+      }
+      g.restore();
+    },
+
     /** After the grade: what glows through fog, smoke and the night. */
     post(g, L, t, o) {
       const { W, H, u } = L;
@@ -1306,6 +1366,7 @@ export function createReefSets() {
         g.restore();
       }
       g.restore();
+      this.moonShimmer(g, L, t, o);
       this.finish(g, L, o);
     },
 
