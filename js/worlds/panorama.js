@@ -73,7 +73,7 @@ function stonePath(cx, base, rx, ry, r, rough = 0.07) {
  * A stone in the reef's toon style: lit top-left, a shadow side, rim light, speckles,
  * a few cracks, barnacles near the foot and a fringe of algae on top.
  */
-function stone(g, cx, base, rx, ry, u, seed, opts = {}) {
+export function stone(g, cx, base, rx, ry, u, seed, opts = {}) {
   const r = rng(seed);
   const P = opts.pal || STONE;
   const path = stonePath(cx, base, rx, ry, r, opts.rough ?? 0.07);
@@ -339,6 +339,129 @@ const CORAL = {
   gold: ['#fff0b8', '#ffc24d', '#c8902c'],
 };
 
+/** A natural rock arch, crusted with coral on top. Its feet stand on `base`. */
+function rockArch(g, cx, base, u, glows) {
+  const R = rng(4242);
+  const ow = 175 * u; // outer half-width
+  const oh = 230 * u; // outer height
+  const iw = 92 * u;
+  const ih = 150 * u;
+  const wob = (a, k) => 1 + Math.sin(a * 5 + 1.3) * 0.035 * k + Math.sin(a * 11 + 0.4) * 0.02 * k;
+  const shape = () => {
+    g.beginPath();
+    // outer edge, left foot to right foot, over the top
+    for (let i = 0; i <= 48; i++) {
+      const a = Math.PI + (i / 48) * Math.PI;
+      const k = wob(a, 1);
+      const x = cx + Math.cos(a) * ow * k;
+      const y = base + Math.sin(a) * oh * k;
+      i ? g.lineTo(x, y) : g.moveTo(x - 12 * u, base + 4 * u);
+    }
+    g.lineTo(cx + ow + 12 * u, base + 4 * u);
+    // the opening, back the other way
+    g.lineTo(cx + iw, base + 4 * u);
+    for (let i = 48; i >= 0; i--) {
+      const a = Math.PI + (i / 48) * Math.PI;
+      const k = wob(a + 2, 0.8);
+      g.lineTo(cx + Math.cos(a) * iw * k, base + Math.sin(a) * ih * k);
+    }
+    g.lineTo(cx - iw, base + 4 * u);
+    g.closePath();
+  };
+  // contact shadows under both feet
+  for (const fx of [-1, 1]) {
+    const sx = cx + fx * (ow + iw) / 2;
+    const sh = g.createRadialGradient(sx, base, 0, sx, base, 90 * u);
+    sh.addColorStop(0, 'rgba(20,50,70,0.4)');
+    sh.addColorStop(1, 'rgba(20,50,70,0)');
+    g.save();
+    g.translate(sx, base);
+    g.scale(1, 0.18);
+    g.fillStyle = sh;
+    g.beginPath();
+    g.arc(0, 0, 90 * u, 0, TAU);
+    g.fill();
+    g.restore();
+  }
+  g.save();
+  shape();
+  const body = g.createLinearGradient(cx - ow, base - oh, cx + ow, base);
+  body.addColorStop(0, '#a9c9d2');
+  body.addColorStop(0.55, '#7ea4b6');
+  body.addColorStop(1, '#4f7690');
+  g.fillStyle = body;
+  g.fill();
+  g.clip();
+  // shade inside the opening's rim and on the right leg
+  g.fillStyle = 'rgba(40,70,95,0.45)';
+  g.beginPath();
+  g.ellipse(cx + ow * 0.62, base - oh * 0.2, ow * 0.35, oh * 0.55, 0, 0, TAU);
+  g.fill();
+  const rim = g.createRadialGradient(cx, base, ih * 0.9, cx, base, ih * 1.35);
+  rim.addColorStop(0, 'rgba(30,55,80,0.5)');
+  rim.addColorStop(1, 'rgba(30,55,80,0)');
+  g.fillStyle = rim;
+  g.fillRect(cx - ow, base - oh, ow * 2, oh);
+  // lit crown
+  const lit = g.createRadialGradient(cx - ow * 0.3, base - oh, 0, cx - ow * 0.3, base - oh, ow);
+  lit.addColorStop(0, 'rgba(235,250,250,0.8)');
+  lit.addColorStop(1, 'rgba(235,250,250,0)');
+  g.fillStyle = lit;
+  g.fillRect(cx - ow, base - oh - 10 * u, ow * 2, oh);
+  // strata: soft layered bands
+  g.strokeStyle = 'rgba(40,70,95,0.18)';
+  g.lineWidth = 3 * u;
+  for (let i = 1; i < 6; i++) {
+    g.beginPath();
+    const y = base - oh * (i / 6);
+    g.moveTo(cx - ow, y + 8 * u);
+    g.quadraticCurveTo(cx, y - 10 * u, cx + ow, y + 12 * u);
+    g.stroke();
+  }
+  // pits and flecks
+  for (let i = 0; i < 160; i++) {
+    const x = cx + (R() - 0.5) * ow * 2;
+    const y = base - R() * oh;
+    g.fillStyle = R() < 0.6 ? 'rgba(30,60,85,0.22)' : 'rgba(255,255,255,0.25)';
+    g.beginPath();
+    g.arc(x, y, (0.8 + R() * 2.2) * u, 0, TAU);
+    g.fill();
+  }
+  g.restore();
+  shape();
+  g.strokeStyle = 'rgba(30,60,85,0.55)';
+  g.lineWidth = 2 * u;
+  g.lineJoin = 'round';
+  g.stroke();
+  // life on top of it: algae fringe, then corals and sponges along the crown
+  for (let i = 0; i < 46; i++) {
+    const a = Math.PI * (1.08 + (i / 46) * 0.84);
+    const x = cx + Math.cos(a) * ow * wob(a, 1);
+    const y = base + Math.sin(a) * oh * wob(a, 1);
+    g.strokeStyle = ['#8fd08a', '#5daa6c', '#3c8758'][i % 3];
+    g.lineWidth = (2 + R() * 2.5) * u;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x, y + 3 * u);
+    g.quadraticCurveTo(x + (R() - 0.5) * 6 * u, y - 5 * u, x + (R() - 0.5) * 10 * u, y - (6 + R() * 10) * u);
+    g.stroke();
+  }
+  const crown = (f) => {
+    const a = Math.PI * (1 + f);
+    return [cx + Math.cos(a) * ow * 0.96, base + Math.sin(a) * oh * 0.96];
+  };
+  let p = crown(0.3);
+  brainCoral(g, p[0], p[1] + 6 * u, 30 * u, u, CORAL.peach, 501);
+  p = crown(0.62);
+  tubeSponge(g, p[0], p[1] + 6 * u, 46 * u, u, CORAL.violet, 502);
+  p = crown(0.47);
+  for (const [tx, ty] of staghorn(g, p[0], p[1] + 4 * u, 90 * u, u, CORAL.pink, 503)) glows.push({ x: tx, y: ty, r: 4 * u, col: [255, 120, 200], ph: tx, sp: 1.2 });
+  p = crown(0.8);
+  brainCoral(g, p[0], p[1] + 6 * u, 22 * u, u, CORAL.gold, 504);
+  p = crown(0.16);
+  tableCoral(g, p[0], p[1] + 6 * u, 60 * u, u, CORAL.mint);
+}
+
 /**
  * The middle distance of the panorama, painted once: the trench lip and walls, the cave
  * hill, the coral shelf, rocks by the wreck, kelp holdfasts and the boulders by the pipe.
@@ -434,6 +557,9 @@ export function paintPanoMid(L, makeLayer) {
     glows.push({ x: cx, y: base - 50 * v, r: 90 * v, col: [90, 220, 210], ph: 1, sp: 0.4, soft: true });
   }
 
+  // --- the rock arch behind the shelf
+  rockArch(g, fx(0.335), gy(fx(0.335)) - 4 * u, u * 1.2, glows);
+
   // --- the coral shelf: a low rock table crowded with coral
   {
     const v = u * 1.45;
@@ -452,7 +578,7 @@ export function paintPanoMid(L, makeLayer) {
       if (i % 2) seaFan(g, x, top(x), (110 + R() * 50) * u, v, ['#b48cff', '#ff8fb5', '#7fd8ff'][i % 3], 80 + i);
       else {
         const tips = staghorn(g, x, top(x), (120 + R() * 40) * u, v, cols[i % cols.length], 90 + i);
-        for (const [tx, ty] of tips) if (R() < 0.6) glows.push({ x: tx, y: ty, r: 7 * v, col: R() < 0.5 ? [255, 90, 190] : [90, 230, 255], ph: R() * TAU, sp: 1 + R() });
+        for (const [tx, ty] of tips) if (R() < 0.6) glows.push({ x: tx, y: ty, r: 4 * v, col: R() < 0.5 ? [255, 90, 190] : [90, 230, 255], ph: R() * TAU, sp: 1 + R() });
       }
     }
     // front: brain coral, table coral and sponges
@@ -618,6 +744,81 @@ export function paintPanoLip(L, makeLayer) {
   return c;
 }
 
+/** The panorama's foreground: a big sharp mossy rock in the bottom-right corner. */
+export function paintPanoFront(L, makeLayer) {
+  const { W, H, u, dpr } = L;
+  const { c, g } = makeLayer(W, H, dpr);
+  const v = u * 2.6;
+  stone(g, W + 30 * v, H + 60 * v, 230 * v, 250 * v, v, 777, { rough: 0.06, barnacles: 9 });
+  stone(g, W - 150 * v, H + 30 * v, 70 * v, 60 * v, v, 778, { rough: 0.08, barnacles: 3 });
+  return c;
+}
+
+/**
+ * A bush of long ribbon seagrass rising from the bottom-left corner, close to the lens.
+ * Live: every blade sways on the water and bends away from Drip / the current.
+ */
+export function drawGrassBush(g, L, t, push = 0, dark = 0) {
+  const { H, u } = L;
+  const v = u * 2.2;
+  const R = rng(99);
+  const blades = 16;
+  const cols = [['#2f7d55', '#7cc96e'], ['#2a6f5a', '#5fb487'], ['#3c8a4e', '#9bd57a'], ['#25685a', '#4fae8c']];
+  g.save();
+  g.filter = `blur(${(0.8 * u).toFixed(1)}px)`;
+  for (let i = 0; i < blades; i++) {
+    const bx = -30 * v + R() * 230 * v;
+    const len = (200 + R() * 260) * v * (1 - Math.abs(bx / (260 * v) - 0.35) * 0.5);
+    const lean = (0.15 + R() * 0.5) * (R() < 0.8 ? 1 : -0.6);
+    const w = (24 + R() * 22) * v;
+    const ph = R() * TAU;
+    const [c0, c1] = cols[i % cols.length];
+    const segs = 14;
+    const pts = [];
+    let x = bx;
+    let y = H + 20 * v;
+    let a = -Math.PI / 2 + lean * 0.5;
+    for (let k = 0; k <= segs; k++) {
+      const f = k / segs;
+      pts.push([x, y, a]);
+      const sway = Math.sin(t * 0.9 + ph + f * 2.2) * 0.05 + Math.sin(t * 0.37 + ph) * 0.03 + push * 0.06;
+      a += (lean * 0.09 + sway) * (0.4 + f);
+      x += Math.cos(a) * (len / segs);
+      y += Math.sin(a) * (len / segs);
+    }
+    const gr = g.createLinearGradient(bx, H, pts[segs][0], pts[segs][1]);
+    gr.addColorStop(0, c0);
+    gr.addColorStop(1, c1);
+    g.fillStyle = gr;
+    g.beginPath();
+    for (let k = 0; k <= segs; k++) {
+      const [px, py, pa] = pts[k];
+      const hw = (w / 2) * (1 - (k / segs) ** 1.6);
+      const nx = Math.cos(pa + Math.PI / 2) * hw;
+      const ny = Math.sin(pa + Math.PI / 2) * hw;
+      k ? g.lineTo(px + nx, py + ny) : g.moveTo(px + nx, py + ny);
+    }
+    for (let k = segs; k >= 0; k--) {
+      const [px, py, pa] = pts[k];
+      const hw = (w / 2) * (1 - (k / segs) ** 1.6);
+      g.lineTo(px - Math.cos(pa + Math.PI / 2) * hw, py - Math.sin(pa + Math.PI / 2) * hw);
+    }
+    g.closePath();
+    g.fill();
+    // a lit midrib
+    g.strokeStyle = 'rgba(230,255,200,0.25)';
+    g.lineWidth = 1.4 * v;
+    g.beginPath();
+    pts.forEach(([px, py], k) => (k ? g.lineTo(px, py) : g.moveTo(px, py)));
+    g.stroke();
+  }
+  g.filter = 'none';
+  if (dark > 0.01) {
+    g.globalCompositeOperation = 'source-atop';
+  }
+  g.restore();
+}
+
 // a soft round glow, made once and stamped (cheap: no gradients per frame)
 let dot = null;
 function glowDot() {
@@ -656,13 +857,13 @@ function tintDot(col) {
 export function drawGlows(g, glows, t, dark, boost = 1) {
   g.save();
   g.globalCompositeOperation = 'lighter';
-  const base = 0.5 + dark * 0.5;
+  const base = 0.16 + dark * 0.84;
   for (const s of glows) {
     const pulse = 0.65 + 0.35 * Math.sin(t * s.sp + s.ph);
     const a = clamp(base * pulse * (s.soft ? 0.45 : 1) * boost);
     if (a < 0.01) continue;
     g.globalAlpha = a;
-    const r = s.r * (s.soft ? 1 : 3);
+    const r = s.r * (s.soft ? 1 : 2);
     g.drawImage(tintDot(s.col), s.x - r, s.y - r, r * 2, r * 2);
   }
   g.restore();

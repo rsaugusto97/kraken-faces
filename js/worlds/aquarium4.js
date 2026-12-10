@@ -18,7 +18,8 @@ import { giantKelp } from './kelp.js';
 import { createSeaLife } from './sealife.js';
 import { createPlayground } from './playground.js';
 import { createSchool } from './school.js';
-import { drawGlows, paintPanoLip, paintPanoMid, panoGround, remap } from './panorama.js';
+import { createCritters } from './critters.js';
+import { drawGlows, drawGrassBush, paintPanoFront, paintPanoLip, paintPanoMid, panoGround, remap } from './panorama.js';
 import { createCurrent, spring } from '../motion.js';
 import { createReefWeather } from './reefweather.js';
 
@@ -867,6 +868,7 @@ export function createAquariumDesk(opts = {}) {
   const life = createSeaLife({ demo: !!opts.demoLife });
   const play = opts.compact ? null : createPlayground();
   const school = createSchool(opts.compact ? 22 : 56);
+  const critters = opts.compact ? null : createCritters();
   let prevCur = null;
   const view = createView();
   let cache = null;
@@ -982,7 +984,7 @@ export function createAquariumDesk(opts = {}) {
   function setup(L) {
     const { W, H, u } = L;
     const pm = L.pano ? paintPanoMid(L, makeLayer) : null;
-    cache = { W, H, dpr: L.dpr, far: paintFar(L), mid: pm ? pm.canvas : paintMid(L), glows: pm ? pm.glows : [], lip: pm ? paintPanoLip(L, makeLayer) : null, ground: paintGround(L), front: paintFront(L) };
+    cache = { W, H, dpr: L.dpr, far: paintFar(L), mid: pm ? pm.canvas : paintMid(L), glows: pm ? pm.glows : [], lip: pm ? paintPanoLip(L, makeLayer) : null, ground: paintGround(L), front: pm ? paintPanoFront(L, makeLayer) : paintFront(L) };
     // a night copy of the rocks, cool and dim, crossfaded in after dusk
     const mn = makeLayer(W, H, L.dpr);
     mn.g.drawImage(cache.mid, 0, 0, W, H);
@@ -1104,12 +1106,14 @@ export function createAquariumDesk(opts = {}) {
      */
     /** Testing: make something show up now (turtle, a floater...). */
     spawn(what, L) {
+      if (critters && ['octopus', 'eel', 'ray'].includes(what)) return critters.show(what, L);
       if (life.spawn && life.spawn(what, L)) return;
       if (play && play.spawn) play.spawn(what, L);
     },
     /** The mouse over the water: fish get curious about it. */
     cursor: null,
     school,
+    critters,
     /**
      * A click at (x, y). Returns what it touched ('clam', 'fish', 'life', 'sand', 'water')
      * after making it react.
@@ -1134,6 +1138,7 @@ export function createAquariumDesk(opts = {}) {
         anemPoke = 1.6;
         return 'anemone';
       }
+      if (critters && L.pano && critters.touch(x, y, L)) return 'life';
       if (life.touch && life.touch(x, y, L)) return 'life';
       const pt = play && play.touch(x, y, L);
       if (pt) return pt;
@@ -1777,12 +1782,15 @@ export function createAquariumDesk(opts = {}) {
       g.restore();
       // the residents: crab on the sand, turtle, seahorse, puffer and jellies in the water
       life.step(dt, t, L, drip, o);
+      if (critters && L.pano) critters.step(dt, t, L, drip || { visible: false });
       if (play) {
         play.step(dt, t, L, drip);
         play.inWreck(!!(drip && drip.inside), world.visiting);
         play.drawFloor(g, t, L);
       }
+      if (critters && L.pano) critters.drawFloor(g, t, L, o);
       life.drawFloor(g, t, L);
+      if (critters && L.pano) critters.drawMid(g, t, L, o);
       life.drawMid(g, t, L, o);
       if (play) {
         play.drawMid(g, t, L);
@@ -1927,6 +1935,7 @@ export function createAquariumDesk(opts = {}) {
       const sw = Math.sin(t * 0.6) * 0.008;
       g.transform(1, 0, sw, 1, -sw * H, 0);
       g.drawImage(cache.front, 0, 0, W, H);
+      if (L.pano) drawGrassBush(g, L, t, current.at((120 * u) / W) * 3, o.dark);
       if (sets.snowGround > 0.02) {
         if (!cache.frontCap) {
           // only the big boulder in the corner, not the grass at the lens

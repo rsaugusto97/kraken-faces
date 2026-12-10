@@ -621,10 +621,14 @@ export function createSeaLife({ demo = false } = {}) {
     const shx = (sh.x ?? L.X(0.705)) + 26 * u;
     const shy0 = (sh.y ?? H * 0.5) - sh.rise * 40 * u;
     if (Math.abs(x - shx) < 55 * u && Math.abs(y - shy0) < 110 * u) {
-      // shy: curls up and blushes, then darts off to another stalk
-      sh.curl = 1;
+      // shy: blushes, backs off and up away from you, then later drifts to another stalk
+      const away = Math.sign(shx - x) || 1;
+      sh.tx = sh.x + away * 110 * u;
+      sh.ty = sh.y - 50 * u;
+      sh.curl = 0.3; // (a quick move, see v below)
       sh.blush = 1;
-      sh.timer = 2.2;
+      sh.timer = 6;
+      sh.dir = away;
       return true;
     }
     return false;
@@ -649,17 +653,16 @@ export function createSeaLife({ demo = false } = {}) {
       b.setTransform(1, 0, 0, 1, 0, 0);
       b.clearRect(0, 0, sp.width, sp.height);
       b.translate(half, half);
-      // curled up shy: tucked smaller, rocking
-      b.rotate(Math.sin(t * 6) * 0.08 * c);
-      b.scale(1 - 0.18 * c, 1 - 0.25 * c);
+      // a little startled bob while it's shy
+      b.rotate(Math.sin(t * 3) * 0.05 * sh.blush);
       // it turns by narrowing through side-on, never by snapping to a mirror image
       const face = clamp(sh.dir, -1, 1);
       b.scale(Math.abs(face) < 0.25 ? 0.25 * Math.sign(face || 1) : face, 1);
-      seahorse(b, 0, 0, 1.4 * u, 1, t, o.dark > 0.6 || c > 0.3 ? 1 : Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
+      seahorse(b, 0, 0, 1.4 * u, 1, t, o.dark > 0.6 ? 1 : Math.max(0, Math.sin(t * 0.5) - 0.97) * 30);
       if (sh.blush > 0.02) {
         b.setTransform(1, 0, 0, 1, 0, 0);
         b.globalCompositeOperation = 'source-atop';
-        b.fillStyle = `rgba(255,120,170,${0.45 * sh.blush})`;
+        b.fillStyle = `rgba(255,130,170,${0.3 * sh.blush})`;
         b.fillRect(0, 0, sp.width, sp.height);
         b.globalCompositeOperation = 'source-over';
       }

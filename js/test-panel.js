@@ -45,7 +45,7 @@ buttons('season', [['Spring', 'spring'], ['Summer', 'summer'], ['Autumn', 'autum
 buttons('drip', [['Come to the desktop', 'desk'], ['Go to the cooler', 'cooler'], ['I drank water', 'water'], ['Wave', 'wave'], ['Dance', 'dance'], ['Startle', 'flinch'], ['Yawn', 'yawn'], ['Shiver', 'shiver'], ['Wink', 'wink']], (drip) => send({ drip }));
 buttons('play', [['Shipwreck', 'wreck'], ['Cave', 'cave'], ['Coral arch', 'arch'], ['Treasure chest', 'chest'], ['Bubble vent', 'vent'], ['Sandcastle', 'castle'], ['Wander', 'w2']], (drip) => send({ drip }));
 buttons('adv', [['Explore the wreck', 'adv:wreck'], ['Crystal cave', 'adv:cave'], ['Call the fish', 'adv:fishies'], ['Bubble rides', 'adv:bubbles'], ['Build the castle', 'adv:castle'], ['Tour the reef', 'adv:tour']], (drip) => send({ drip }));
-buttons('visit', [['Turtle', 'turtle'], ['Crab', 'crab'], ['Jellyfish', 'jelly'], ['Toy boat', 'boat'], ['Rubber duck', 'duck'], ['Swim ring', 'ring'], ['Beach ball', 'ball'], ['Flip-flop', 'sandal']], (drip) => send({ drip }));
+buttons('visit', [['Octopus', 'octopus'], ['Moray eel', 'eel'], ['Ray', 'ray'], ['Turtle', 'turtle'], ['Crab', 'crab'], ['Jellyfish', 'jelly'], ['Toy boat', 'boat'], ['Rubber duck', 'duck'], ['Swim ring', 'ring'], ['Beach ball', 'ball'], ['Flip-flop', 'sandal']], (drip) => send({ drip }));
 document.getElementById('reset').onclick = () => {
   send({ reset: true });
   for (const b of document.querySelectorAll('button.on')) b.classList.remove('on');

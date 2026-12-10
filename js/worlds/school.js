@@ -116,7 +116,7 @@ export function createSchool(n = 56) {
             const p = (1 - d / r) * k;
             fx += (dx / d) * 2600 * u * p;
             fy += (dy / d) * 2600 * u * p;
-            f.flash = Math.max(f.flash, p);
+            f.flash = Math.min(1, Math.max(f.flash, p));
           }
         };
         if (drip && drip.visible) flee(drip.x, drip.y - 150 * u, (lead.called > 0 ? 120 : 230) * u, drip.moving ? 1.2 : lead.called > 0 ? 0.15 : 0.4);
@@ -131,7 +131,7 @@ export function createSchool(n = 56) {
         f.vx += fx * dt + current(f.x) * 30 * u * dt;
         f.vy += fy * dt;
         const v = Math.hypot(f.vx, f.vy);
-        const top = maxV * (1 + f.flash * 1.8);
+        const top = maxV * (1 + clamp(f.flash) * 1.2);
         if (v > top) {
           f.vx *= top / v;
           f.vy *= top / v;
@@ -147,7 +147,9 @@ export function createSchool(n = 56) {
         let dh = head - f.head;
         dh = Math.atan2(Math.sin(dh), Math.cos(dh));
         f.head += dh * Math.min(1, dt * 8);
-        f.flash = Math.max(0, f.flash - dt * 1.4) + Math.min(0.6, Math.abs(dh) * 0.8);
+        // (bounded and per second: it used to add up every frame, and at a high refresh rate the
+        // fish ended up racing about)
+        f.flash = clamp(Math.max(0, f.flash - dt * 1.4) + Math.min(0.6, Math.abs(dh) * 0.8) * dt * 6);
         f.ph += dt * (6 + v / (20 * u));
       }
       fright = null;

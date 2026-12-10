@@ -954,7 +954,7 @@ export function createPlayground() {
     {
       const { u } = L;
       const A = P.arch;
-      hazed(g, pg, 'archBuf', Math.ceil(520 * A.s), Math.ceil(400 * A.s), A.x, A.y, u, o, (b) => coralArch(b, A.s, t), t);
+      if (!L.pano) hazed(g, pg, 'archBuf', Math.ceil(520 * A.s), Math.ceil(400 * A.s), A.x, A.y, u, o, (b) => coralArch(b, A.s, t), t);
       pg._o = o;
     }
     const { x, y, s } = P.wreck;
