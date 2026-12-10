@@ -13,6 +13,7 @@ import { sys, setSys } from '../monitor.js';
 import { dayStatus } from '../schedule.js';
 import { book, wateringCan } from '../worlds/common.js';
 import { clamp } from '../util.js';
+import { createFx } from './fx.js';
 
 const q = new URLSearchParams(location.search);
 const theme = q.get('theme') || 'lagoon';
@@ -32,6 +33,14 @@ setSys({ cpuLoad: Number(q.get('cpu') || 0.25), ramPct: 0.4 });
 
 const canvas = document.getElementById('desk');
 const g = canvas.getContext('2d', { alpha: false });
+let fx = null;
+if (q.get('fx')) {
+  const glc = document.createElement('canvas');
+  glc.id = 'fx';
+  glc.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh';
+  document.body.appendChild(glc);
+  fx = createFx(glc);
+}
 const world = createAquariumDesk({ theme, turtleAt: q.get('turtle') != null ? Number(q.get('turtle')) : 999, turtleDir: Number(q.get('tdir') || 1), turtleY: null });
 const pet = createPet();
 const care = createCare();
@@ -241,6 +250,7 @@ function frame(dt) {
   }
   if (D.phase === 'here' && D.doing === 'read') book(g, D.x, D.y - 70 * L.u, 0.9 * L.u, T);
   world.front(g, env, L);
+  if (fx) fx.draw(canvas, { t: T, dark: L.o.dark, surf: L.surfaceY / L.H, floorY: L.floorY / L.H, storm: L.o.kind === 'storm' ? 1 : 0 });
 }
 
 window.__mock = {
