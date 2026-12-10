@@ -1498,11 +1498,13 @@ export default function createPet() {
         g.clip();
       }
 
-      // shadow
-      g.fillStyle = `rgba(0,0,0,${0.35 * (1 - Math.min(1, awayP * 3))})`;
-      g.beginPath();
-      g.ellipse(x, OY + 4, 80 * P * sx * (1 + jumpY / 300), 14, 0, 0, TAU);
-      g.fill();
+      // shadow (a world that draws its own on the ground asks for none here)
+      if (!env.noShadow) {
+        g.fillStyle = `rgba(0,0,0,${0.35 * (1 - Math.min(1, awayP * 3))})`;
+        g.beginPath();
+        g.ellipse(x, OY + 4, 80 * P * sx * (1 + jumpY / 300), 14, 0, 0, TAU);
+        g.fill();
+      }
 
       // ---- the pet ----
       g.save();

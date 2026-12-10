@@ -216,7 +216,7 @@ function frame(dt) {
     lookAt = [clamp((L.lookAt.x - D.x) / k, -1, 1) * 11, clamp((L.lookAt.y - env.drip.headY) / k, -1, 1) * 7];
   }
   const speech = { text: '', alpha: 0, headY: 0 };
-  pet.render(bg, { ...env, bare: true, hud: false, stay: true, indoors: false, forceMood: D.doing === 'nap' ? 'sleep' : null, speechOut: speech, lookAt });
+  pet.render(bg, { ...env, noShadow: true, bare: true, hud: false, stay: true, indoors: false, forceMood: D.doing === 'nap' ? 'sleep' : null, speechOut: speech, lookAt });
   if (D.phase === 'pop' || D.phase === 'dive' || visible) {
     // squash and stretch: stretched in flight, squashed on landing
     let sx = 1;
@@ -257,7 +257,7 @@ function frame(dt) {
     const lift = Math.max(0, floorY - D.y);
     const k = clamp(1 - lift / (160 * L.u));
     if (visible && D.doing !== 'read' && D.doing !== 'nap') {
-      g.fillStyle = `rgba(40,30,20,${0.24 * (0.35 + 0.65 * k)})`;
+      g.fillStyle = `rgba(40,30,20,${0.3 * (0.35 + 0.65 * k)})`;
       g.beginPath();
       g.ellipse(D.x, floorY + 2 * L.u, 66 * L.u * sx * (0.55 + 0.45 * k), 11 * L.u * (0.55 + 0.45 * k), 0, 0, Math.PI * 2);
       g.fill();
