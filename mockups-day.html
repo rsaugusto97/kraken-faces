@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drip · a day with you (simulator)</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #071a2e; color: #e8f1ff; font-family: Nunito, system-ui, sans-serif; }
+  #wrap { display: grid; grid-template-columns: 700px 1fr; height: 100vh; }
+  #left { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  #cooler { width: 640px; height: 640px; border-radius: 50%; box-shadow: 0 0 0 14px #11161f, 0 0 0 18px #2a3242, 0 30px 80px rgba(0,0,0,0.6); }
+  #clock { font-size: 64px; font-weight: 900; letter-spacing: 1px; }
+  #you { font-size: 22px; opacity: 0.8; }
+  #right { padding: 40px 48px 30px 10px; display: flex; flex-direction: column; gap: 18px; overflow: hidden; }
+  .card { background: rgba(255,255,255,0.05); border-radius: 18px; padding: 16px 20px; }
+  .h { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; opacity: 0.55; font-weight: 800; margin-bottom: 8px; }
+  .big { font-size: 30px; font-weight: 900; }
+  .row { display: flex; gap: 18px; }
+  .row > .card { flex: 1; }
+  #feed { font-size: 19px; line-height: 1.55; height: 230px; overflow: hidden; display: flex; flex-direction: column-reverse; }
+  #feed div span { opacity: 0.5; margin-right: 10px; font-variant-numeric: tabular-nums; }
+  .ask { color: #ffd166; } .moment { color: #7ee0ff; } .note { color: #c9a2ff; } .ans { color: #9aa8bd; }
+  canvas.tl { width: 100%; height: 100%; display: block; }
+  #legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; opacity: 0.8; margin-top: 8px; }
+  #legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .k { font-size: 18px; line-height: 1.6; }
+  .k b { font-weight: 900; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="left">
+    <canvas id="cooler" width="640" height="640"></canvas>
+    <div id="clock">--:--</div>
+    <div id="you"></div>
+  </div>
+  <div id="right">
+    <div class="row">
+      <div class="card"><div class="h">You're</div><div class="big" id="kind">—</div><div class="k" id="kindsub"></div></div>
+      <div class="card"><div class="h">Drip is</div><div class="big" id="drip">—</div><div class="k" id="dripsub"></div></div>
+    </div>
+    <div class="card"><div class="h">What happened</div><div id="feed"></div></div>
+    <div class="card" style="height:250px"><div class="h">Days he remembers (each row a day, 4 AM to 4 AM)</div><canvas class="tl" id="tl" style="height:170px"></canvas><div id="legend"></div></div>
+    <div class="card"><div class="h">What he's learned</div><div class="k" id="learned"></div></div>
+  </div>
+</div>
+<script type="module" src="js/mockups/day.js"></script>
+</body>
+</html>

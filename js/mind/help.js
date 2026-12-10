@@ -180,7 +180,11 @@ export function createHelp({ memory, getSettings = () => ({}) }) {
       }
 
       // heads-up as you head out (locking the PC): what it's like outside
-      if (st.leaving && x.changed && kind === 'away' && x.sys && x.sys.state === 'away' && x.weather && x.weather.note) {
+      // Only when you're likely heading out, not just to the kitchen: around your usual lunch,
+      // late afternoon (or after your usual day), or the first time you lock up in the morning.
+      const lunch = routine.lunch ? clockOf(routine.lunch.at) : 12 * 60 + 15;
+      const outing = Math.abs(clock - lunch) <= 45 || (clock >= 16 * 60 && clock < 21 * 60) || (clock < 10 * 60 && !leftNote);
+      if (st.leaving && outing && x.changed && kind === 'away' && x.sys && x.sys.state === 'away' && x.weather && x.weather.note) {
         if ((!leftNote || nowMs - leftNote > 3 * 60 * MIN) && clock >= 6 * 60 && clock < 21 * 60) {
           leftNote = nowMs;
           note = { type: 'leaving', text: x.weather.note };
