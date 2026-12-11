@@ -74,7 +74,14 @@ hub.on('test', (m) => {
   if (m.wx && WX_PRESETS[m.wx]) {
     const p = WX_PRESETS[m.wx];
     useFakeWeather(p.kind, m.temp ?? p.temp, { wind: m.wind ?? p.wind, uv: p.uv, aqhi: p.aqhi, kp: p.kp, isDay: p.at === '06:30' ? 0 : 1 });
-    if (!m.at) setAt(p.at);
+    // night states show at night; every other state shows by daylight (it used to jump to
+    // the preset's evening time, which is dark in a northern winter)
+    if (!m.at) {
+      const night = p.at === '06:30';
+      const h = new Date(Date.now() + offset).getHours();
+      if (night) setAt('23:30');
+      else if (h < 9 || h >= 16) setAt('12:30');
+    }
   }
   if (m.at) setAt(m.at);
   if (m.season !== undefined) pinSeason(m.season);
