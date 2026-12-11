@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Drip's windows only show local pages; they talk to the app over the local hub, not Tauri commands.",
+  "windows": [],
+  "permissions": []
+}

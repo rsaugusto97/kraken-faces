@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drip · simulator</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  body { margin: 0; background: #0b0d12; color: #e8ecf4; font: 15px Nunito, system-ui, sans-serif; }
+  .sim { display: grid; grid-template-columns: 360px 1fr; gap: 18px; padding: 18px; align-items: start; }
+  .cooler { width: 360px; height: 360px; border-radius: 50%; overflow: hidden; background: #000; box-shadow: 0 0 0 10px #1b202b, 0 0 0 12px #2a3140; }
+  .cooler canvas { width: 360px; height: 360px; display: block; }
+  .desk { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 2px #2a3140; }
+  .desk canvas { width: 100%; height: 100%; display: block; }
+  .controls { margin-top: 22px; display: grid; gap: 10px; }
+  .controls label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .controls button { background: #1b202b; color: inherit; border: 1px solid #2a3140; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .status { font-size: 13px; color: #9aa6b8; min-height: 3em; }
+  .cooler.off { opacity: 0.25; }
+</style>
+</head>
+<body>
+<div class="sim">
+  <div>
+    <h1>Drip simulator</h1>
+    <div class="status" id="status"></div>
+    <div class="cooler" id="coolerWrap"><canvas id="cooler" width="640" height="640"></canvas></div>
+    <div class="controls">
+      <label>Cooler connected <input type="checkbox" id="coolerOn" checked></label>
+      <label>Idle <select id="idle"><option value="0">Active</option><option value="240">4 min</option><option value="1200">20 min</option></select></label>
+      <label>PC <select id="state"><option value="ok">Normal</option><option value="fullscreen">Full screen / game</option><option value="presenting">Presenting</option></select></label>
+      <label>Showing the desktop <input type="checkbox" id="desktop"></label>
+      <label>World <select id="world"><option value="aquarium">Aquarium</option><option value="room">Cozy room</option></select></label>
+      <label>Drip's home <select id="home"><option value="cooler">Cooler</option><option value="desk">Desktop</option></select></label>
+      <div class="row">
+        <button id="water" type="button">I drank water</button>
+        <button id="call" type="button">Call to desktop</button>
+        <button id="back" type="button">Send to cooler</button>
+      </div>
+    </div>
+  </div>
+  <div class="desk"><canvas id="desk"></canvas></div>
+</div>
+<script type="module" src="js/sim.js"></script>
+</body>
+</html>

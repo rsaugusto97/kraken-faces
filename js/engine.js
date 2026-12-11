@@ -9,17 +9,23 @@ import { sys, stepMonitor } from './monitor.js';
 import { tickWeather } from './weather.js';
 import { dayStatus } from './schedule.js';
 import { createCare } from './care.js';
+import { createCompanion } from './companion.js';
+import { createCoolerLink } from './link.js';
 import { reminder } from './ui.js';
 
 const FACTORIES = { lava: createLava, porthole: createPorthole, day: createDay, pet: createPet };
 
 export function createEngine(canvas, opts) {
-  const { getSettings, kraken = false, timeOffset = () => 0 } = opts;
+  const { getSettings, kraken = false, timeOffset = () => 0, hub = null, applySettings } = opts;
   const g = canvas.getContext('2d', { alpha: false });
   const faces = {};
   const face = (id) => faces[id] || (faces[id] = FACTORIES[id]());
   // Drip's wellbeing, streaks and reminders. Only the cooler keeps score.
   const care = createCare({ persist: kraken });
+  // Nudges: focus, breaks, meetings, weather heads-ups.
+  const companion = createCompanion();
+  // The Drip app, if it's running: one Drip shared with the desktop.
+  const link = hub ? createCoolerLink(hub, { getSettings, applySettings }) : null;
 
   let current = null;
   let previous = null;
@@ -65,7 +71,13 @@ export function createEngine(canvas, opts) {
       waitingForCam: kraken && !sys.live,
       dayStatus: dayStatus(settings.day, date),
     };
+    env.companion = companion.step(env);
     env.care = care.step(env);
+    if (link) {
+      link.apply(env);
+      if (env.sayNow) face('pet').say(env.sayNow, 6);
+    }
+    const moment = env.companion.moment;
 
     // Scale 640-unit drawing to the real canvas size, plus the user's "screen fit" zoom.
     const zoom = Math.min(1.2, Math.max(0.8, settings.zoom || 1));
@@ -88,8 +100,11 @@ export function createEngine(canvas, opts) {
       g.drawImage(buf, 0, 0, 640, 640);
       g.restore();
     }
-    // Drip's water reminder pops up on whichever face is showing.
-    if (env.care.water && current !== 'pet') reminder(g, 'Water time! Have a sip', t);
+    // Drip's nudges pop up on whichever face is showing.
+    if (current !== 'pet') {
+      if (env.care.water) reminder(g, 'Water time! Have a sip', t);
+      else if (moment) reminder(g, moment.line, t);
+    }
     lastFrame = performance.now();
   }
 

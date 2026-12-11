@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Drip",
+  "version": "0.1.0",
+  "identifier": "app.drip.companion",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../../index.html": "web/index.html",
+      "../../desk.html": "web/desk.html",
+      "../../memory.html": "web/memory.html",
+      "../../test.html": "web/test.html",
+      "../../css/": "web/css/",
+      "../../js/": "web/js/",
+      "../../fonts/": "web/fonts/",
+      "../../assets/": "web/assets/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "shortDescription": "Drip, your desktop companion",
+    "longDescription": "Drip is a little coolant droplet who lives in a world on your desktop and on your NZXT Kraken screen. He knows the weather, reminds you to drink water and take breaks, and keeps you company."
+  }
+}

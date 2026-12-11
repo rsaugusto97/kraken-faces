@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Drip · Rive test bench</title>
+<style>
+body{margin:0;background:#0b1630;color:#e8f0ff;font:15px Nunito,system-ui,sans-serif;display:flex;gap:24px;padding:24px}
+#stage{background:#1170a8;border-radius:16px;width:480px;height:630px;position:relative}
+#stage canvas{width:480px;height:630px}
+.panel{display:flex;flex-direction:column;gap:10px;min-width:320px}
+label{display:flex;justify-content:space-between;gap:10px}
+button{margin:2px;padding:6px 10px;border-radius:8px;border:0;background:#2a4a8a;color:#fff;cursor:pointer}
+#status{padding:10px;border-radius:10px;background:#14224a;white-space:pre-wrap}
+</style></head>
+<body>
+<div id="stage"></div>
+<div class="panel">
+  <h2 style="margin:0">Rive Drip test bench</h2>
+  <div id="status">Drop drip.riv here, put it at assets/drip.riv, or open with ?src=…</div>
+  <label>mood <select id="mood"></select></label>
+  <label>doing <select id="doing"></select></label>
+  <label>hat <select id="hat"></select></label>
+  <label>look x <input id="lx" type="range" min="-1" max="1" step="0.05" value="0"></label>
+  <label>look y <input id="ly" type="range" min="-1" max="1" step="0.05" value="0"></label>
+  <label>bop <input id="bop" type="range" min="0" max="1" step="0.05" value="0"></label>
+  <label>talk <input id="talk" type="checkbox"></label>
+  <div id="trig"></div>
+</div>
+<script type="module" src="js/mockups/rive.js"></script>
+</body></html>

@@ -1,7 +1,8 @@
 // Settings page: binds the form to the settings object, saves on every change,
 // and runs a live preview with fake (or pinned) PC data.
 
-import { FACES, displayLink, loadSettings, onSettingsChanged, saveSettings } from './settings.js';
+import { FACES, displayLink, loadSettings, normalize, onSettingsChanged, saveSettings, storeSettings } from './settings.js';
+import { connectHub, servedByApp, HUB_PORT } from './hub.js';
 import { demoPins, startDemo } from './monitor.js';
 import { createEngine } from './engine.js';
 import { PALETTES } from './faces/lava.js';
@@ -24,6 +25,8 @@ export function initConfig() {
   let previewFace = s.face;
   let offsetHours = 0;
   let petDemo = null; // preview-only: snow, water, holidays, …
+  const inApp = servedByApp();
+  const hub = inApp ? connectHub() : null;
 
   // ---- build dynamic controls ----
   $('faceGrid').innerHTML = FACES.map(
@@ -82,7 +85,7 @@ export function initConfig() {
     if (document.activeElement !== $('zoomRange')) $('zoomRange').value = Math.round((s.zoom || 1) * 100);
     $('zoomOut').textContent = `${Math.round((s.zoom || 1) * 100)}%`;
     $('placeNow').textContent = s.weather.lat != null ? s.weather.place || `${s.weather.lat.toFixed(2)}, ${s.weather.lon.toFixed(2)}` : 'Not set';
-    $('camLink').value = displayLink(s);
+    $('camLink').value = inApp ? `http://127.0.0.1:${HUB_PORT}/` : displayLink(s);
     refreshPet();
   }
 
@@ -141,8 +144,28 @@ export function initConfig() {
     });
   }
 
+  // The Drip app: settings go to Drip's brain and the cooler through its hub.
+  if (hub) {
+    $('appNoApp').hidden = true;
+    $('appYes').hidden = false;
+    hub.on('settings', (m) => {
+      const n = m.settings && normalize(m.settings);
+      if (n && n.updated > s.updated) {
+        Object.assign(s, n);
+        storeSettings(s);
+        refresh();
+      }
+    });
+    hub.on('world', (m) => {
+      const c = m.care || {};
+      const where = m.where === 'cooler' ? 'on your cooler' : `on your desktop${m.activity ? `, ${m.activity.text.toLowerCase()}` : ''}`;
+      $('appStatus').textContent = `Drip is ${where}. Water today: ${c.glasses ?? 0} of ${c.goal ?? 8}.`;
+    });
+  }
+
   function commit() {
     saveSettings(s);
+    if (hub) hub.send({ t: 'settings', settings: s });
     refresh();
   }
 

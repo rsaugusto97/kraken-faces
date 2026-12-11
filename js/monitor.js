@@ -57,6 +57,15 @@ export function ingest(data) {
   sys.lastUpdate = performance.now();
 }
 
+/** Stats from elsewhere (the Drip app's desktop gets them from the cooler or the app). */
+export function setSys(v) {
+  if (!v) return;
+  for (const k of KEYS) if (k in v) target[k] = typeof v[k] === 'number' ? v[k] : null;
+  sys.live = true;
+  sys.demo = false;
+  sys.lastUpdate = performance.now();
+}
+
 let hookHandler = null;
 
 /** Register with CAM. Re-checked every few seconds in case CAM replaces window.nzxt. */
