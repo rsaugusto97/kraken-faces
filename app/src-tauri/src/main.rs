@@ -139,7 +139,9 @@ fn link_cooler() {
         use windows::core::{w, HSTRING};
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        let url = format!("nzxt-cam://action/load-web-integration?url=http%3A%2F%2Flocalhost%3A{}%2F", hub::PORT);
+        // CAM only takes https, so it loads the bridge page on GitHub Pages, which hands the
+        // cooler over to this app's own page as soon as the app answers
+        let url = "nzxt-cam://action/load-web-integration?url=https%3A%2F%2Frsaugusto97.github.io%2Fkraken-faces%2Fdrip.html".to_string();
         let _ = ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);
     }
 }
