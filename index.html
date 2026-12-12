@@ -113,6 +113,18 @@
           <label class="row toggle"><input type="checkbox" data-bind="lava.showNumber" /><span>Show the temperature number</span></label>
         </div>
 
+        <div class="card">
+          <h2>PC lighting <small>(experimental)</small></h2>
+          <p class="hint">Match your fans, GPU and RAM to the lava lamp's colours. Needs the small helper in <code>rgb/</code> running on this PC (see its README).</p>
+          <label class="row toggle"><input type="checkbox" data-bind="pcSync.enabled" /><span>Sync PC lighting with the lava colours</span></label>
+          <label class="row toggle"><input type="checkbox" data-bind="pcSync.live" /><span>Live: lighting follows the temperature, like the lamp</span></label>
+          <label class="row">
+            <span class="label">Helper port</span>
+            <input type="number" class="num" data-bind="pcSync.port" min="1024" max="65535" />
+          </label>
+          <p class="hint" id="syncStatus" aria-live="polite">Off.</p>
+        </div>
+
         <div class="card" data-face="porthole">
           <h2>Weather</h2>
           <p class="hint">Used by the weather face and by the pet (umbrella, beanie, sunglasses).</p>

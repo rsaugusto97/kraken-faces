@@ -5,6 +5,7 @@
 import { loadSettings, onSettingsChanged, readStoredSettings } from './settings.js';
 import { hookNzxt, startDemo } from './monitor.js';
 import { createEngine } from './engine.js';
+import { startPcSync } from './pcsync.js';
 
 // The bundled font is declared in css/style.css. Wait for it (briefly) before drawing,
 // so the canvas doesn't start with a fallback font.
@@ -42,6 +43,9 @@ if (isDisplay) {
   };
   size();
   window.addEventListener('resize', size);
+
+  // Only the real cooler talks to the PC lighting helper, so a preview tab doesn't fight it.
+  if (isKraken) startPcSync({ getSettings: () => settings, setSettings: apply, cooler: true });
 
   hookNzxt();
   if (!isKraken || /[?&#]demo=1/.test(href)) startDemo();

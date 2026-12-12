@@ -1,0 +1,13 @@
+{
+  "_comment": "Copy to config.json and edit. Everything is optional.",
+  "port": 6744,
+  "openrgb": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 6742,
+    "skip_devices": ["NZXT"]
+  },
+  "live": {
+    "max_updates_per_second": 2
+  }
+}

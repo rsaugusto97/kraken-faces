@@ -67,6 +67,10 @@ Headers like `Mon, Wed:` or `Tue-Thu:` work too.
 
 The settings page has **Try it** buttons that show each of these in the preview.
 
+## PC lighting sync (experimental)
+
+`rgb/` has a small helper that puts your fans, GPU and RAM on the same colours as the lava lamp through OpenRGB, and can make them follow the temperature. See [rgb/README.md](rgb/README.md) for what it can reach and how to set it up.
+
 ## Trying it locally
 
 ```bash
